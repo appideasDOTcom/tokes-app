@@ -7,6 +7,18 @@ release, installed through the company Homebrew tap.
 brew install --cask appideasDOTcom/tap/tokes
 ```
 
+**That one line is the whole install, and the full three-part name matters.**
+Homebrew 7 refuses to load anything from a third-party tap it has not been
+told to trust — but `install`, `reinstall` and `upgrade` treat a
+fully-qualified `user/tap/name` argument as that instruction and record the
+trust themselves (`Homebrew::Trust.trust_fully_qualified_items!`; measured on
+7.0.18, 2026-11-30: a `--dry-run` install printed `Trusted cask
+appideasdotcom/tap/tokes` and wrote it to `~/.homebrew/trust.json`). Two
+things follow. Published instructions must never shorten the command to
+`brew install tokes` after a `brew tap`. And `brew fetch` / `brew info` do
+*not* grant trust — on a Mac that has never installed the cask they fail with
+"Refusing to load cask … from untrusted tap", which is not a broken cask.
+
 There is no Mac App Store build. It was retired on 2026-11-30; the reasoning
 and what was removed are in `retired/app-store-2026-11-30.md`.
 

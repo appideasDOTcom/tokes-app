@@ -271,7 +271,10 @@ This is the strongest section of the story and every clause is checkable.
 ## 8. Distribution, updates, requirements
 
 - **One build, distributed through Homebrew**:
-  `brew install --cask appideasDOTcom/tap/tokes`. **There is no Mac App Store
+  `brew install --cask appideasDOTcom/tap/tokes`. Publish that line exactly:
+  on Homebrew 7 or newer the full three-part name is what grants trust to a
+  third-party cask, so the shortened `brew tap …` + `brew install tokes` form
+  fails (`docs/RELEASING.md`). **There is no Mac App Store
   version and there will not be one** — Apple's sandbox rules forbid reading
   Claude Code's sign-in, which is the only Claude path that works without
   setup (`docs/retired/app-store-2026-11-30.md`).
@@ -286,17 +289,17 @@ This is the strongest section of the story and every clause is checkable.
 Flagging these because a landing page is exactly where they would be claimed
 prematurely:
 
-1. **`brew install --cask appideasDOTcom/tap/tokes` does not work today.** The
-   tap has no Tokes cask published — 1.6.0 is built and notarized locally but
-   not yet released.
-2. **No notarized Developer ID build has been published.** The GitHub releases
-   that have a zip (v1.0.0, v1.2.0) are ad-hoc signed, so a direct download
-   today needs the right-click → Open dance on first launch.
+1. **The Homebrew install is live as of 1.6.0 (2026-11-30)**: the tap carries
+   the cask and the release zip is Developer ID signed and notarized. Verified
+   by `brew fetch` (download and checksum) and a dry-run install, not yet by a
+   full `brew install` on a clean Mac.
+2. **Only 1.6.0 and later are notarized.** The older release zips (v1.0.0,
+   v1.2.0) are ad-hoc signed; do not link them.
 3. **There is no Mac App Store listing and none is coming.** No store URL, no
    badge, no "Dev Tokes" title.
 
-   What *is* available right now: the public GitHub repo, buildable from source,
-   plus those two older release zips.
+   What *is* available right now: the Homebrew cask, the notarized zip on the
+   v1.6.0 GitHub release, and the public repo, buildable from source.
 
 ## 9. Open source facts
 

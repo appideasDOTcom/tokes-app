@@ -16,10 +16,12 @@ configuration.
 
 ## After the first Homebrew release
 
-- [ ] **Confirm the install from a Mac that has never seen Tokes**:
-      `brew install --cask appideasDOTcom/tap/tokes`. The release asset and the
-      stamped cask agree (sha256 `dcebb690…921e`, verified by download), so this
-      needs only the tap pushed with that stamp.
+- [ ] **Confirm a real install on a Mac that has never seen Tokes**:
+      `brew install --cask appideasDOTcom/tap/tokes`. Proven on the operator's
+      Mac (2026-11-30): `brew fetch` downloads the published zip and its
+      checksum passes, a `--dry-run` install resolves, and the zip is
+      notarized. Not done: an actual install and first launch from
+      `/Applications`.
 
 - [ ] **Decide whether CI should build the notarized zip.** Adding the five
       secrets listed in `RELEASING.md` makes CI's own zip notarized. Optional:

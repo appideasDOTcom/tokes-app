@@ -98,9 +98,9 @@ the app runs, and read "Collecting history…" until there are enough points.
 brew install --cask appideasDOTcom/tap/tokes
 ```
 
-**Not published yet** — no notarized release exists, so this command does not work
-today. Build from source (below) meanwhile. `docs/RELEASING.md` has the state of the
-pipeline.
+The build is Developer ID signed and notarized, so it opens without a Gatekeeper
+prompt. Type the full `appideasDOTcom/tap/tokes` name: on Homebrew 7 or newer that
+is what tells Homebrew you trust the cask.
 
 Homebrew is the only distribution channel. There is no Mac App Store version: Apple's
 sandbox rules forbid reading Claude Code's sign-in, which is the one Claude path that
