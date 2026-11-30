@@ -204,61 +204,21 @@ final class ViewSmokeTests: XCTestCase {
         }
     }
 
-    /// Opening Settings must repair a stored credential source this build does
-    /// not ship — the shape a `defaults` domain copied in from the Homebrew
-    /// build has. The normalization ran before this test existed; nothing read
-    /// the result back, so the guard was executed but unproven.
-    @MainActor
-    func testOpeningSettingsRepairsASourceThisBuildDoesNotShip() {
-        defer {
-            UserDefaults.standard.removeObject(forKey: SettingsKeys.credentialSource)
-            UserDefaults.standard.removeObject(forKey: SettingsKeys.copilotCredentialSource)
-        }
-        UserDefaults.standard.set(CredentialSource.claudeCode.rawValue,
-                                  forKey: SettingsKeys.credentialSource)
-        UserDefaults.standard.set(CopilotCredentialSource.editor.rawValue,
-                                  forKey: SettingsKeys.copilotCredentialSource)
-
-        let hosting = NSHostingController(rootView: settingsView())
-        hosting.view.layoutSubtreeIfNeeded()  // fires onAppear
-
-        let claude = UserDefaults.standard.string(forKey: SettingsKeys.credentialSource)
-        let copilot = UserDefaults.standard.string(forKey: SettingsKeys.copilotCredentialSource)
-        #if TOKES_APP_STORE
-            XCTAssertEqual(claude, CredentialSource.importedFile.rawValue,
-                           "the App Store build must not stay pointed at a reader it lacks")
-            XCTAssertEqual(copilot, CopilotCredentialSource.githubApp.rawValue)
-        #else
-            XCTAssertEqual(claude, CredentialSource.claudeCode.rawValue,
-                           "the direct build ships this reader and must keep the choice")
-            XCTAssertEqual(copilot, CopilotCredentialSource.editor.rawValue)
-        #endif
-        // Whatever the build, the stored value names a source it offers.
-        XCTAssertTrue(CredentialSource.available().contains(CredentialSource(rawValue: claude!)!))
-        XCTAssertTrue(CopilotCredentialSource.available()
-            .contains(CopilotCredentialSource(rawValue: copilot!)!))
-    }
-
-    /// Every credential source renders its own controls — the import buttons and
-    /// the imported-path label included. `allCases`, not `available()`: a source
-    /// this build hides must still render if a stale setting names it.
+    /// Every Copilot credential source renders its own controls — the import
+    /// buttons and the imported-path label included. (Claude has one source
+    /// and no controls to switch between.)
     @MainActor
     func testSettingsViewLoadsForEveryCredentialSource() {
         defer {
-            UserDefaults.standard.removeObject(forKey: SettingsKeys.credentialSource)
             UserDefaults.standard.removeObject(forKey: SettingsKeys.copilotCredentialSource)
             UserDefaults.standard.removeObject(forKey: SettingsKeys.copilotEnabled)
         }
         UserDefaults.standard.set(true, forKey: SettingsKeys.copilotEnabled)
-        for claude in CredentialSource.allCases {
-            for copilot in CopilotCredentialSource.allCases {
-                UserDefaults.standard.set(claude.rawValue, forKey: SettingsKeys.credentialSource)
-                UserDefaults.standard.set(copilot.rawValue, forKey: SettingsKeys.copilotCredentialSource)
-                let hosting = NSHostingController(rootView: settingsView())
-                hosting.view.layoutSubtreeIfNeeded()
-                XCTAssertEqual(hosting.view.fittingSize.width, 460, accuracy: 1,
-                               "claude=\(claude) copilot=\(copilot)")
-            }
+        for copilot in CopilotCredentialSource.allCases {
+            UserDefaults.standard.set(copilot.rawValue, forKey: SettingsKeys.copilotCredentialSource)
+            let hosting = NSHostingController(rootView: settingsView())
+            hosting.view.layoutSubtreeIfNeeded()
+            XCTAssertEqual(hosting.view.fittingSize.width, 460, accuracy: 1, "copilot=\(copilot)")
         }
     }
 }

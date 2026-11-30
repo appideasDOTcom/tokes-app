@@ -109,11 +109,13 @@ final class UsageSampleKeyingTests: XCTestCase {
 }
 
 final class CredentialSourceTests: XCTestCase {
+    /// Raw values are what is persisted; renaming a case orphans the setting.
     func testRawValuesAreStable() {
-        XCTAssertEqual(CredentialSource.claudeCode.rawValue, "claudeCode")
-        XCTAssertEqual(CredentialSource.manual.rawValue, "manual")
-        XCTAssertEqual(CredentialSource(rawValue: "manual"), .manual)
-        XCTAssertNil(CredentialSource(rawValue: "bogus"))
+        XCTAssertEqual(CopilotCredentialSource.githubApp.rawValue, "githubApp")
+        XCTAssertEqual(CopilotCredentialSource.editor.rawValue, "editor")
+        XCTAssertEqual(CopilotCredentialSource.importedFile.rawValue, "importedFile")
+        XCTAssertEqual(CopilotCredentialSource.manual.rawValue, "manual")
+        XCTAssertNil(CopilotCredentialSource(rawValue: "bogus"))
     }
 }
 

@@ -5,201 +5,97 @@ looks like, so it can be picked up cold. Anything that closed has moved to
 `retired/` or into the doc that describes current behaviour — this file is not
 a history.
 
-**Status, verified 2026-08-20 (evening):** repo is **1.4.2 / `CFBundleVersion`
-6**; version record **1.4.2 / PREPARE_FOR_SUBMISSION**; suite green at **377
-direct (2 skipped) / 374 App Store**; App Store bundle audits **31 passed /
-0 failed**.
-
-**Build 6 is the one to attach** — uploaded 2026-08-20, delivery UUID
-`2d02fed4-dbc0-4fdc-a839-0822ddd597be`. It is the first build that an ordinary
-user can actually connect (`docs/CREDENTIALS.md`). **Builds 1–5 are superseded;
-do not attach any of them** — build 5 in particular ships a Demo mode that was
-removed from the source the same day. Next upload needs `CFBundleVersion` **7**.
-
-**Version numbering during the testing loop:** the marketing version stays
-**1.4.2** and only `CFBundleVersion` moves (6, 7, …), so each iteration costs
-one integer. **1.4.4 is the final release version.** A letter suffix such as
-`1.4.2b` is not possible — App Store Connect requires both version fields to be
-period-separated non-negative integers and rejects the upload outright.
-
-The live App Store Connect state and the release runbook are in
-`.private/APP-STORE-SUBMISSION.md`, not duplicated here.
+**Status, 2026-11-30:** repo is **1.5.0 / `CFBundleVersion` 7** — a
+development-line version, not a release (`RELEASING.md`). The Mac App Store
+build was retired today and distribution is Homebrew-only
+(`retired/app-store-2026-11-30.md`); Claude has one credential source, Claude
+Code's own sign-in (`CREDENTIALS.md`). Suite green at **347**, one
+configuration.
 
 ---
 
-## Before submission
+## Before the first Homebrew release
 
-- [ ] **Finish the TestFlight pass on build 6.** This is the only claim in the
-      compliance story that static analysis cannot reach: a MAS-signed bundle
-      **cannot launch on this Mac** (`launchd` POSIX 163 — a Mac App Store
-      profile authorises no devices), so everything else proven so far is either
-      the ad-hoc build or static analysis of the signed one. TestFlight is the
-      first time the *actual submitted artifact* ever runs.
+- [ ] **Run `scripts/release.sh --dist` end to end.** It discovers the
+      Developer ID identity (the login keychain holds exactly one, verified
+      2026-11-30), signs with the hardened runtime, notarizes with the App
+      Store Connect API key in `packaging/appstore/asc-credentials.env`, and
+      staples. All of that was written and none of it has run: only the ad-hoc
+      path and `scripts/cask.sh`'s refusals are tested. Two things to watch on
+      the first run — whether the API key's role is allowed to notarize, and
+      whether the hardened runtime breaks the `/usr/bin/security` or `gh`
+      subprocesses (it should not; neither needs an entitlement). Done when
+      `spctl` prints `source=Notarized Developer ID` and the notarized app
+      shows live Claude data.
 
-      **Verified 2026-08-20 (evening)** against the installed
-      `/Applications/Tokes.app` (build 6, `_MASReceipt` present, sandboxed),
-      by reading its container while it ran:
+- [ ] **Decide where the notarized zip is built.** Either add the five CI
+      secrets listed in `RELEASING.md` (then a tag push publishes a notarized
+      zip by itself), or build locally and replace the asset after CI's run.
+      The signing step in `build.yml` has never executed with secrets present.
 
-      - [x] **It runs and polls.** Both providers reporting — container history
-            carries `session`, `weekly_all`, `weekly_scoped:Fable` and
-            `copilot_premium` on a 2-minute cadence.
-      - [x] **Copilot connects through the GitHub device flow.** The container
-            has no `copilotCredentialSource` key, so it is on the App Store
-            flavor's registered default (`githubApp`), and the value it reports
-            is fractional (`45.77…%`) — the billing-report arithmetic, not the
-            old integer endpoint. This is the sanctioned path working in the
-            submitted artifact.
-      - [x] **Claude connects through the guided export.** Container shows
-            `credentialSource = importedFile` with a live
-            `claudeCredentialFileBookmark`, and the Claude series are updating —
-            so the security-scoped bookmark survives real launches, on a real
-            install, not just the throwaway probe bundle.
-      - [x] **The sandbox holds.** Debug logging is on (`debugLogging = 1`) and
-            the log is at
-            `~/Library/Containers/com.appideas.tokes/Data/tmp/tokes-debug.log`.
-            `/tmp/tokes-debug.log` exists but is stale (13:47, written by the
-            direct build) — the sandboxed build cannot write `/tmp` at all,
-            which is what makes that file a usable tripwire.
-      - [x] **History is in the container**, and `~/Library/Application
-            Support/Tokes` is the direct build's, untouched by this one.
+- [ ] **Publish the cask.** The tap checkout has a `Casks/tokes.rb` carrying
+      placeholder `version`/`sha256` and a header saying not to push it.
+      `scripts/cask.sh --tap <dir>` stamps it from the published, notarized
+      asset. Done when `brew install --cask appideasDOTcom/tap/tokes` works on
+      a Mac that has never seen Tokes.
 
-      **Still unverified — all of it needs eyes on the screen:**
+- [ ] **Pick the release version.** 1.5.0 is odd, so by `RELEASING.md` it is
+      never published; the release would be 1.6.0. Operator's call whether the
+      convention still stands.
 
-      - [ ] Menu bar item renders (three faint grey bars; `LSUIElement` means no
-            Dock icon and no window — that is correct, not a failure).
-      - [ ] Hover opens the popover (0.15 s dwell), click pins it, right-click
-            gives Refresh Now / Settings… / Quit Tokes.
-      - [ ] **Manual OAuth token end to end** — Settings → Claude Connection →
-            *Manual OAuth token* → paste → Save Token → Test Connection → bars
-            fill. **This is the reviewer's path**, so it matters more than its
-            usage share suggests.
-      - [ ] Imported file survives a *rotation* — replace it atomically (new
-            inode) and confirm the new token is picked up. Proven under a
-            throwaway sandbox bundle, never on a real install.
-      - [ ] The percentage appears **only after** setting Behavior → *Show in
-            menu bar*. (The container here reads `menuBarLabel = session`
-            because the operator set it — that is not a test of the default.)
-            If it shows by default, the review notes and the screenshots
-            disagree with the build.
-      - [ ] Settings footer reads `Tokes 1.4.2 (App Store)` — confirms the right
-            artifact and that the flavor gate is live.
-      - [ ] The icon looks right in the menu bar and in Applications — the
-            `.icns` and `Assets.car` in a real install rather than under
-            `ictool`.
+- [ ] **Release notes must tell 1.4.x users two things** Tokes cannot do for
+      them: remove the `SessionStart`/`Stop` hook entries from
+      `~/.claude/settings.json` if they installed them, and delete
+      `~/.claude/tokes-credentials.json`, which holds an OAuth token nothing
+      reads any more. And anyone with the TestFlight / App Store build must
+      delete `/Applications/Tokes.app` first — the cask will not overwrite it.
+      *On the operator's Mac (checked 2026-11-30): no hook is installed; the
+      credentials file exists, dated 2026-11-21; `/Applications/Tokes.app` is
+      the App Store build.*
 
-- [ ] **One store asset needs re-cutting — frame 05, "Your credential stays
-      yours".** `appideas-designer` is leading it (channel msgs 679/680, answered
-      in 681/683). State material re-rendered 2026-08-20 into
-      `build/appstore/states/`. What was measured for them, so it isn't
-      re-derived:
+- [ ] **`product.facts` and `docs/marketing-facts.md` are behind this change.**
+      The doc was updated in the same pass for the credential story, but its
+      provenance line cannot name a commit that does not exist yet, and the
+      channel contract was not touched. After the operator commits: move the
+      provenance line to that SHA, bump `product.facts` (Claude connection is
+      automatic; no App Store path, ever; Homebrew is the install path; the
+      `availability_status` block), and message `appideas-designer` — a version
+      bump alone is not notice (playbook §5). The designer should also hear
+      that `assets.store_frames` no longer has a store to serve.
 
-      - **What moved:** exactly one thing — the Copilot `Credentials` radio list
-        gained `Sign in with GitHub (recommended)` at the top, so everything
-        below shifted one row (~23 pt @1x). Nothing was removed; `Test
-        Connection` and both other Copilot sources are still there.
-      - **Their 91% crop is now wrong.** The Copilot card runs 50.5–93.6% of
-        the render height (313–580 pt); 91% cuts *into* it, 2.6 points above
-        its bottom edge.
-      - **The fixture is untouched** — Settings renders no usage value, so the
-        other five frames don't rebuild on that account.
-      - **`ImageRenderer` is still blank for `SettingsView`** — measured, not
-        assumed: 0.00% non-background / 1 colour, against a `PopoverView`
-        control at 3.59% / 307 colours. The Form gained a fifth `Picker` and
-        its first `TextField`, so it moved further from plain SwiftUI. Frame 05
-        stays a `cacheDisplay` upscale.
-      - **The caption clause that breaks is "No account"**, not "Nothing is read
-        automatically" — a *Sign in with GitHub* control is visible inside the
-        crop. Reword is the designer's call.
+## Operator-only cleanup (web UI, not scriptable from here)
 
-      Our uploader has **no single-slot replace**:
-      `scripts/appstore-screenshots.py --replace` deletes the whole set,
-      re-uploads every PNG in sorted order, and re-pins display order. So the
-      full set ships together regardless.
-
-- [x] **Popover placeholder plates — RESOLVED 2026-08-20 by cropping, not by a
-      code change.** `appideas-designer` found three yellow SwiftUI
-      unresolvable-image placeholders in the popover header of uploaded frames
-      02 and 04. **The app was never affected**: `ImageRenderer` draws
-      `Image(systemName:)` inside a `.buttonStyle(.borderless)` button as a
-      placeholder, while the `NSHostingController` path an `NSPopover` actually
-      uses renders the glyphs correctly (measured: 3036 plate px vs 0 above the
-      chart region). Root cause is `.borderless`, **not** SF Symbols — bare
-      `Image(systemName:)`, `.imageScale`, `Label`, `Image(nsImage:)` and
-      `.buttonStyle(.plain)` all render fine through `ImageRenderer`.
-
-      **Operator ruled: crop the header, leave the app alone. `.borderless`
-      stays — do not make the `.plain` change.** The defect was in the
-      screenshot tool, not the product, and no user traverses `ImageRenderer`;
-      the pixel-identity proof offered for `.plain` covered the static render
-      only, with press/hover untested. Cropping cost nothing and carried no
-      product risk. It also rendered *better* — `split()` binds on height, so
-      the shorter source made 02 and 04 about 12% larger.
-
-      **Consequence for any later capture request (task 56, 2026-08-21):** there
-      is no path on this machine that gives correct header chrome *and* more
-      than 1x. `ImageRenderer` always draws the plates — that is what the
-      `.borderless` trigger means — and the hosting path that draws the glyphs
-      correctly rasterises at the layer's backing scale, which is 1.0 on every
-      display here. The states harness therefore renders the popovers **both
-      ways**: `popover-*-{light,dark}.png` at 9x/6x with plates in the header,
-      and `popover-*-hosted-{light,dark}.png` at a true 1x with the header
-      correct (measured: 0 plate px, and the three glyphs verified by eye).
-      A consumer picks per placement — crop the header off the crisp pair, or
-      place the hosted pair. On Retina hardware the hosted pair becomes a real
-      2x for free; that is the same note `assets.store_frames` carries for
-      Settings.
-
-- [x] **Screenshot set re-uploaded — DONE 2026-08-20, operator-authorised.**
-      Six frames from the designer's `handoff/`, replacing the set that carried
-      the placeholder plates. Set `0ae1c8c7-eafa-4413-b848-a7c4ade9a796`.
-      Verified by reading the API back, not from the uploader's success output:
-      exactly one `APP_DESKTOP` set, six screenshots, all `COMPLETE`, all six
-      `sourceFileChecksum` values matching the local files, display order
-      pinned and correct. Nothing submitted for review.
-
-- [x] **Accent-blue toggle in Settings renders: NOT POSSIBLE without stealing
-      focus — closed 2026-08-20, don't retry.** The Settings captures show the
-      Copilot toggle grey-with-knob-right rather than accent blue, because
-      AppKit draws controls inactive while the app is inactive and the capture
-      harness is an `.accessory` app that deliberately never activates. Five
-      approaches measured, all 0 accent pixels: overriding `isKeyWindow` /
-      `isMainWindow`; `.environment(\.controlActiveState, .key)`; the same with
-      `.active`; swizzling `-[NSApplication isActive]` to true; and
-      `window.makeKey()`. The toggle renders correctly in every case — right
-      shape, knob right, correct label — just grey, so these are real negatives
-      and not a broken detector. Only `NSApp.activate(...)` would flip it, and
-      that takes focus from whatever the operator is doing.
-      **If blue is wanted it is a composition-time recolour**, which is *more*
-      faithful rather than less: a user with Settings focused genuinely sees
-      blue, and grey is an artifact of capturing with no active app.
-
-- [ ] **Decide whether the review notes and the store frames should agree about
-      Copilot.** The notes tell the reviewer Copilot is off by default and they
-      need not enable it; frames 01, 04 and 05 all depict it running. That is
-      defensible — the frames show a configured app, exactly as with the menu
-      bar percentage — but it should be a deliberate choice. Operator's call.
-      Note the mechanism: the *entire* Copilot credential UI is inside
-      `if copilotEnabled`, so with the toggle off the section collapses to a
-      single row and the credential-choice story disappears from the frame.
+- [ ] **The two App Store certificates** (Apple Distribution, 3rd Party Mac
+      Developer Installer) and `packaging/appstore/embedded.provisionprofile`
+      are unused. Revoking is optional; the Developer ID certificate is the
+      one that matters now, and its private key exists only in this keychain —
+      export a `.p12` backup.
 
 ## Waiting on someone else
 
 - [ ] **Anthropic outreach — sent 2026-08-20, no reply.**
       `.private/anthropic-permission-request.md` asks for a sanctioned
-      authentication method for read-only usage display, via the "contact sales"
-      route the legal page itself names. Until something comes back, the Claude
-      path is the guided export and its one real limitation stands: the refresh
-      hook fires only while Claude Code is in use, so a user who doesn't use
-      it before the token expires sees stale data
-      (`docs/CREDENTIALS.md`). Watch the paused Agent SDK subscription-credit
-      program — the likeliest home for an official usage surface.
+      authentication method for read-only usage display. Until something comes
+      back, reading Claude Code's sign-in is unsanctioned
+      (`CREDENTIALS.md`, *Where this stands with Anthropic*) and its one real
+      limitation stands: an expired sign-in stays expired until the user's
+      next Claude Code prompt.
 
-      Do **not** revive Tokes-does-its-own-Claude-OAuth while waiting. The
-      2026-02-19 policy forbids it independently of whether it works; the
-      reasoning and the dead CIMD probe are recorded in
-      `retired/credential-gap-2026-08-20.md`.
+      Do **not** revive Tokes-does-its-own-Claude-OAuth while waiting; the
+      policy forbids it independently of whether it works.
 
 ## Product observations (not defects, not scheduled)
+
+- [ ] **Does first launch still need to open Settings?** It was added when a
+      fresh install had nothing to poll. Now a user with Claude Code signed in
+      gets data with no setup, and the window that pops up contains nothing
+      they need to do. It still earns its place when Claude Code is *not*
+      signed in. Unchanged pending the operator's view.
+
+- [ ] **The Settings window is taller than its content.** The Claude section
+      lost its picker and per-source controls, but the form is still framed at
+      460x620 because the Copilot section needs the room when it is fully
+      open. With Copilot off there is visible slack at the bottom.
 
 - [ ] **Copilot copy still says "premium requests" in two places that can now
       contradict the row they describe.** GitHub replaced premium requests with
@@ -207,10 +103,10 @@ The live App Store Connect state and the release runbook are in
       **`Copilot Credits`** when the account is on the new meter — while the
       Settings toggle reads `Also monitor Copilot premium requests` and
       `MenuBarLabel.copilot.displayName` reads `Copilot Premium`. So a user on
-      AI credits sees both vocabularies at once. **Deliberately not changed
-      before submission**: the toggle string is asserted in the review notes and
-      depicted in the store frames, so changing it now invalidates both. The
-      series id `copilot_premium` must **not** change with it — it is what keeps
+      AI credits sees both vocabularies at once. It was held back only because
+      the string was asserted in the App Store review notes and depicted in the
+      store frames; with the store build retired (2026-11-30) nothing blocks
+      fixing it. The series id `copilot_premium` must **not** change with it — it is what keeps
       history continuous across a meter migration.
 
 - [ ] **The menu bar bars under-report every value by 15.6 percentage points.**
@@ -225,69 +121,33 @@ The live App Store Connect state and the release runbook are in
       own cap diameter and has no readable level; above that it reads 15.6
       points low. Verified against an independent measurement: 41% was read off
       a render as "about 25%", and the formula gives 25.4%.
-      **Deliberately not fixed.** It is cosmetic, it affects the build being
-      submitted, and changing bar geometry now would invalidate the store frames
-      composed against it. Revisit after the first approval — the honest fix is
-      drawing the fill's cap flat, or insetting the track so the readable range
-      matches the value range.
+      It was held back so the App Store frames composed against the old
+      geometry stayed valid; that reason went with the store build
+      (2026-11-30). The honest fix is drawing the fill's cap flat, or insetting
+      the track so the readable range matches the value range.
 
 ## Housekeeping
 
-- [ ] **`product.facts` and `docs/marketing-facts.md` must be updated the moment
-      any install path starts working.** Their `availability_status` block says
-      the App Store listing is not live, the Homebrew tap is empty, and no
-      notarized build exists. Those three lines are consumed by
-      `appideas-designer` for the appideas.com landing page, and they fail
-      *unsafely*: the day a path starts working, the contract is telling a
-      consumer not to publish something that is now true, and (worse, later) a
-      consumer who stopped re-reading will publish an install that 404s. So
-      whoever publishes the cask, ships the notarized build, or sees the listing
-      approved bumps the contract in the same pass and messages the designer —
-      a version bump alone is not notice (playbook §5).
-
-- [ ] **The Homebrew tap has never been published.**
-      `appideasDOTcom/homebrew-tap` exists and is public but is **empty** — no
-      cask was ever pushed — so `brew install appideasDOTcom/tap/tokes` does not
-      work today, despite `RELEASING.md` having documented it as if it did. The
-      repo's own `packaging/homebrew/tokes.rb` is still the 1.0.0 template with
-      a placeholder sha256. Two GitHub releases (v1.0.0, v1.2.0) exist, so only
-      the tap side is missing. Do both at the next Homebrew release, not before.
-- [ ] **Developer ID signing has never been exercised.** `scripts/release.sh`
-      supports `--sign`/`--notarize` but no notarized build has shipped, which is
-      why the cask still carries its `caveats` block. Separate certificate from
-      the App Store ones; `scripts/appstore-certs.py` does not create it, and
-      `security find-identity -v` confirms the keychain holds no Developer ID
-      Application identity.
-- [ ] **`whatsNew`** is unset — not needed for a first release, required for
-      updates. `scripts/appstore-metadata.py` does not currently push it.
-      **Check this against the live API, not the script's success output.** The
-      privacy policy URL was missing for exactly this reason: it lives on
-      `appInfoLocalizations` rather than the version localization, the script
-      pushed only `name`/`subtitle` there, and every run reported success while
-      a required field stayed empty. Any field the script does not name is
-      invisible to it, so a clean run proves nothing about coverage.
-- [ ] **`verify-appstore.sh`'s entitlement-count failure message prints an empty
-      count.** Fed a bundle with zero `com.apple.security` entitlements it reads
-      `"  com.apple.security entitlements (expected 3)"`. The check fails
-      correctly; only the message is wrong. Cosmetic.
+- [ ] **`packaging/appstore/` and `build/appstore/states/` are misnamed now.**
+      What is left there is the notarization credentials file, a dead
+      provisioning profile, and the state-render harness the designer and the
+      `visual-verify` skill use. Not renamed because the designer's pipeline
+      reads those paths and the credentials path is in `.gitignore`; rename
+      all three together, with the designer, or not at all.
+- [ ] **`docs/.private/APP-STORE-SUBMISSION.md`** is a retired runbook that is
+      git-ignored, so it could only be marked, not archived.
 - [ ] **Two orphan sandbox containers** —
       `~/Library/Containers/com.appideas.tokes.{sandboxprobe,powerboxprobe}` from
-      verification harnesses, both still present. `containermanagerd` protects
-      them from `rm` even as the owner; deletable from Finder. Harmless.
-- [ ] **A stale `demoMode = 0` key sits in the real container**, left by build 5.
-      No code reads it any more. Harmless, and it will disappear if the
-      container is ever reset; not worth a migration.
+      verification harnesses, plus `com.appideas.tokes` itself once the App
+      Store build is deleted. `containermanagerd` protects them from `rm` even
+      as the owner; deletable from Finder. Harmless — but while the
+      `com.appideas.tokes` container exists, `defaults … com.appideas.tokes`
+      keeps resolving to it instead of the real preferences (`CLAUDE.md`).
 
 ## Channel contracts
 
-Both current as of 2026-08-20 — **call `get_contract` rather than trusting this
-line.** `assets.app_icon` v2 (designer) and `build.app_icon` v3 (ours); the
-icon artifact and invariants did not change at v3, only the record. The two
-findings that landed in it — the store listing icon being extracted from
-`Tokes.icns` at 256×256, and `Assets.car` not being byte-reproducible — are in
-`CLAUDE.md` where they will actually be read.
-
-`assets.appstore_listing` was **dropped**: the designer owns the equivalent
-ground as `assets.store_frames`, settled on the channel. Their entry owns the
-frames and their standards; what the app *renders inside* them stays in
-`build.app_icon`, where the strip geometry lives.
+**Call `get_contract` rather than trusting this line.** As of 2026-11-02:
+`assets.app_icon` v2 (designer), `build.app_icon` v3 (ours),
+`assets.store_frames` (designer), `product.facts` v2 (ours). `product.facts` is
+known stale as of 2026-11-30 — see above. The icon contracts are unaffected:
+the icon pipeline did not change.

@@ -21,15 +21,17 @@ enum ImportedFileError: LocalizedError, Equatable {
 /// A credentials file the user picked in an open panel, remembered as a
 /// security-scoped bookmark.
 ///
-/// Why a bookmark rather than a path: under the sandbox, picking a file in the
-/// powerbox grants access to *that* file for *this* launch. The bookmark is how
-/// that grant is persisted, and re-reading through it on every poll is what lets
-/// Tokes follow a token as the owning tool rotates it — which a one-shot copy of
-/// the file's contents could not do.
+/// Why a bookmark rather than a path: it follows the file through a rename or
+/// move, and re-reading through it on every poll is what lets Tokes follow a
+/// token as the owning tool rotates it — which a one-shot copy of the file's
+/// contents could not do.
 ///
-/// Unsandboxed the same code runs unchanged; `.withSecurityScope` bookmarks are
-/// created and resolved there too, so the direct and App Store builds exercise
-/// one implementation rather than two.
+/// The bookmark is security-scoped, a holdover from the sandboxed App Store
+/// build this type was written for (retired 2026-11-30). Tokes is unsandboxed
+/// now and the scope is inert, but stored bookmarks from that era still resolve
+/// through this path, so the handling stays.
+///
+/// Only the Copilot "import a config file" source uses this today.
 final class ImportedCredentialFile {
     /// Bookmark plus the option set it was created with, so resolution matches.
     private struct Stored: Codable {
@@ -39,7 +41,7 @@ final class ImportedCredentialFile {
 
     private let defaultsKey: String
     private let defaults: UserDefaults
-    /// Human name used in error messages, e.g. "Claude Code credentials".
+    /// Human name used in error messages, e.g. "Copilot config".
     private let describing: String
 
     /// Test seam: how a bookmark is created. Nothing in the app replaces it.

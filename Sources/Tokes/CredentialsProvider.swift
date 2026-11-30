@@ -4,85 +4,51 @@ import Security
 /// Credential-resolution failures, with user-facing guidance.
 enum CredentialError: LocalizedError, Equatable {
     case notFound
-    #if !TOKES_APP_STORE
-        /// Only `loadClaudeCodeToken` raises this, and that reader is not in the
-        /// App Store build — so neither is the case, nor its message naming
-        /// Claude Code's keychain item.
-        case denied
-    #endif
-    case manualMissing
-    case sourceUnavailable
-    case importedExpired
+    case denied
 
     var errorDescription: String? {
         switch self {
         case .notFound:
-            return "No Claude Code credentials found. Sign in with Claude Code, or set a token in Settings."
-        #if !TOKES_APP_STORE
-            case .denied:
-                return "Keychain access denied. Allow access to \"Claude Code-credentials\", or set a token in Settings."
-        #endif
-        case .manualMissing:
-            return "No token configured. Paste one in Settings."
-        case .sourceUnavailable:
-            return "That credential source isn't available in this build. "
-                + "Import a credentials file or paste a token in Settings."
-        case .importedExpired:
-            // "Open Claude Code" is not enough: Claude Code refreshes only during
-            // a request, so an export (manual or hook) taken before the first
-            // reply copies the same dead token. The order is the instruction.
-            return "The imported Claude credentials have expired. Send Claude Code a prompt "
-                + "so it refreshes them — with the refresh hook installed the file updates "
-                + "itself when the reply finishes; otherwise re-run the export command shown "
-                + "in Settings after that reply."
+            return "No Claude Code sign-in found. Install Claude Code and sign in to it — "
+                + "Tokes reads the usage for that account."
+        case .denied:
+            return "Keychain access denied. Allow Tokes to read \"Claude Code-credentials\" "
+                + "when macOS asks."
         }
     }
 }
 
 /// Resolves the OAuth access token used to call the usage endpoint.
 ///
-/// "Auto" mode reads the credentials Claude Code maintains, trying in order:
+/// There is exactly one source: the sign-in Claude Code maintains, tried in
+/// this order:
 ///   1. ~/.claude/.credentials.json (no keychain prompt needed when present)
 ///   2. The "Claude Code-credentials" keychain item via /usr/bin/security
 ///      (its keychain approval survives rebuilds of an ad-hoc-signed Tokes.app)
 ///   3. The same keychain item via the Security framework
 ///
-/// All three read a store Claude Code owns, so all three are compiled out of the
-/// App Store build (`Capabilities.canReadForeignCredentialStores`). What remains
-/// there is the imported-file path and the manual token.
+/// Tokes only ever *reads* it. Claude Code refreshes its own token, and a
+/// second client refreshing the same chain would rotate it out from under the
+/// first — so an expired token is answered with "send Claude Code a prompt",
+/// never with a refresh from here.
+///
+/// The keychain helpers at the bottom are for Tokes' *own* items — the Copilot
+/// manual token and the GitHub App token blob — not for Claude.
 final class CredentialsProvider {
+    /// Keychain service for every item Tokes itself owns.
     static let manualService = "com.appideas.tokes"
-    static let manualAccount = "oauth-token"
-    #if !TOKES_APP_STORE
-        private static let claudeCodeService = "Claude Code-credentials"
-    #endif
-
-    /// The credentials file the user imported, if any; injectable for tests.
-    var importedFile = ImportedCredentialFile(
-        defaultsKey: SettingsKeys.claudeCredentialFile,
-        describing: "Claude Code credentials")
-
-    /// Where the selected credential source is read from; injectable so the
-    /// source dispatch below can be driven without touching the real domain.
-    var defaults: UserDefaults = .standard
-
-    /// The keychain slot the manual token lives in. Injectable for the same
-    /// reason: a test must be able to exercise `.manual` end to end without
-    /// reading the item the installed app owns.
-    var manualService = CredentialsProvider.manualService
-    var manualAccount = CredentialsProvider.manualAccount
+    /// Account of the pasted Claude OAuth token that builds through 1.4.x
+    /// could store. Nothing reads it any more; `removeLegacyManualToken`
+    /// deletes it so a dead credential isn't left sitting in the keychain.
+    static let legacyManualAccount = "oauth-token"
+    private static let claudeCodeService = "Claude Code-credentials"
 
     private var cachedToken: String?
     private var cachedExpiry: Date?
 
-    /// Test seam: replaces credential lookup when set. Note that this bypasses
-    /// `loadToken()` entirely — anything asserting *source dispatch* has to
-    /// leave it nil and set `defaults` instead.
+    /// Test seam: replaces credential lookup when set — the real lookup reads
+    /// the user's actual Claude Code sign-in, which a test must never do.
     var loadTokenOverride: (() throws -> (String, Date?))?
-
-    private var source: CredentialSource {
-        CredentialSource.current(in: defaults)
-    }
 
     /// Drops the cached token so the next poll re-reads credentials.
     func invalidate() {
@@ -98,59 +64,11 @@ final class CredentialsProvider {
                 return token
             }
         }
-        let (token, expiry): (String, Date?)
-        if let load = loadTokenOverride {
-            (token, expiry) = try load()
-        } else {
-            (token, expiry) = try loadToken()
-        }
+        let (token, expiry) = try (loadTokenOverride ?? Self.loadClaudeCodeToken)()
         cachedToken = token
         cachedExpiry = expiry
         return token
     }
-
-    /// Reads a token from the configured source.
-    private func loadToken() throws -> (String, Date?) {
-        switch source {
-        case .manual:
-            guard let token = Self.readManualToken(service: manualService, account: manualAccount),
-                  !token.isEmpty else {
-                throw CredentialError.manualMissing
-            }
-            return (token, nil)
-        case .importedFile:
-            return try Self.loadImportedToken(from: importedFile)
-        case .claudeCode:
-            #if TOKES_APP_STORE
-                // Unreachable: `CredentialSource.current()` normalizes this away
-                // in the App Store build, and the reader itself isn't compiled in.
-                throw CredentialError.sourceUnavailable
-            #else
-                return try Self.loadClaudeCodeToken()
-            #endif
-        }
-    }
-
-    /// Parses the credentials file the user picked in an open panel. Re-read on
-    /// every load, so a token the owning tool rotates is picked up.
-    ///
-    /// A recorded expiry in the past fails *here*, with a message that says
-    /// what to do, rather than as the server's bare 401 — for this source the
-    /// file is all there is, and the fix (prompt Claude Code, then re-export) is
-    /// nothing the user could guess from "HTTP 401".
-    static func loadImportedToken(from file: ImportedCredentialFile,
-                                  now: Date = Date()) throws -> (String, Date?) {
-        let data = try file.read()
-        guard let parsed = parseClaudeCredentials(data) else {
-            throw ImportedFileError.unparsable(file.displayPath ?? "imported file")
-        }
-        if let expiry = parsed.1, expiry <= now {
-            throw CredentialError.importedExpired
-        }
-        return parsed
-    }
-
-    #if !TOKES_APP_STORE
 
     /// Reads Claude Code's token: credentials file, then security CLI, then
     /// Security framework.
@@ -202,8 +120,6 @@ final class CredentialsProvider {
         return parseClaudeCredentials(data)
     }
 
-    #endif  // !TOKES_APP_STORE
-
     /// Extracts the access token and expiry from Claude Code's credentials JSON.
     static func parseClaudeCredentials(_ data: Data) -> (String, Date?)? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -217,10 +133,10 @@ final class CredentialsProvider {
         return (token, expiry)
     }
 
-    // MARK: - Manual token storage (Tokes' own keychain item)
+    // MARK: - Tokes' own keychain items
 
-    /// Reads the manually saved token from Tokes' own keychain item.
-    static func readManualToken(service: String = manualService, account: String = manualAccount) -> String? {
+    /// Reads one of Tokes' own keychain items (see the type's doc comment).
+    static func readManualToken(service: String = manualService, account: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -234,9 +150,9 @@ final class CredentialsProvider {
         return String(data: data, encoding: .utf8)
     }
 
-    /// Replaces the stored manual token; returns whether the save succeeded.
+    /// Replaces a stored item; returns whether the save succeeded.
     @discardableResult
-    static func saveManualToken(_ token: String, service: String = manualService, account: String = manualAccount) -> Bool {
+    static func saveManualToken(_ token: String, service: String = manualService, account: String) -> Bool {
         deleteManualToken(service: service, account: account)
         guard !token.isEmpty, let data = token.data(using: .utf8) else { return false }
         let attributes: [String: Any] = [
@@ -248,13 +164,22 @@ final class CredentialsProvider {
         return SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess
     }
 
-    /// Removes the manual token's keychain item.
-    static func deleteManualToken(service: String = manualService, account: String = manualAccount) {
+    /// Removes a stored item.
+    static func deleteManualToken(service: String = manualService, account: String) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
         SecItemDelete(query as CFDictionary)
+    }
+
+    /// Deletes the pasted Claude token an older build may have stored. The
+    /// source it fed no longer exists, and an OAuth token nothing reads has
+    /// no business staying in the keychain. Idempotent — deleting a missing
+    /// item is a no-op. `service` has no default on purpose: a test that
+    /// forgot to pass one would delete from the installed app's slot.
+    static func removeLegacyManualToken(service: String) {
+        deleteManualToken(service: service, account: legacyManualAccount)
     }
 }

@@ -2,23 +2,21 @@
 
 The two providers are connected by completely different mechanisms, for a
 reason that is not obvious from the code: **GitHub sanctions third-party
-access to a user's own usage and Anthropic explicitly forbids it.** Everything
-below follows from that asymmetry, so read this before changing any credential
-path — several designs that look obviously better are already eliminated at the
-bottom of this file.
+access to a user's own usage and Anthropic sanctions nothing.** Read this
+before changing any credential path — several designs that look obviously
+better are already eliminated at the bottom of this file.
 
 | | Copilot | Claude |
 |---|---|---|
-| Mechanism | GitHub App device-flow sign-in | User-run export, then powerbox import |
-| User actions | Mouse only | One terminal command, once |
-| Stays fresh | Yes — Tokes refreshes its own tokens | Only via the optional Claude Code hook |
-| Sanctioned | Yes, documented endpoints | No — nothing is; the user is the actor |
-| Default source (App Store) | `githubApp` | `importedFile` |
-| Default source (direct) | `editor` | `claudeCode` (keychain) |
+| Mechanism | GitHub App device-flow sign-in (recommended), or the editor plugin's token | Claude Code's own sign-in, read from where Claude Code keeps it |
+| User actions | Mouse only | None |
+| Stays fresh | Yes — Tokes refreshes its own tokens | Yes — Claude Code refreshes it; Tokes re-reads |
+| Sanctioned | Yes, documented endpoints | No — see *Where this stands with Anthropic* |
+| Sources offered | `githubApp`, `editor` (default), `importedFile`, `manual` | one; nothing to choose |
 
-Both flavors offer both paths. The direct build keeps its automatic sources as
-defaults so existing installs don't break; the App Store build has those
-compiled out (`docs/APP-STORE-COMPLIANCE.md`).
+There is one build. The sandboxed Mac App Store flavor, and the guided
+export/import path that existed only because of it, were retired on
+2026-11-30 — `retired/app-store-2026-11-30.md`.
 
 ---
 
@@ -39,8 +37,7 @@ app possible at all. Re-registration steps are in
 and rendered by `SettingsView.githubSignInControls` (phases only). Settings shows
 a user code, the user enters it at github.com/login/device, Tokes polls until
 GitHub answers, then stores a `GitHubAppTokens` JSON blob in **Tokes' own**
-keychain item — service `com.appideas.tokes`, account `github-app-oauth`. A
-sandboxed app owns its own keychain items, so this is fine in both flavors.
+keychain item — service `com.appideas.tokes`, account `github-app-oauth`.
 
 **Staying connected.** `GitHubBillingFetcher` refreshes on expiry *and* retries
 once on a 401, because an access token can die between the check and the
@@ -80,90 +77,98 @@ Tests: `GitHubAppAuthTests`, `CopilotBillingTests`, `GitHubSourceModelTests`,
 
 ---
 
-## Claude: guided export, then import
+## Claude: Claude Code's own sign-in
 
-There is no sanctioned mechanism to build on, and the shape of this path is
-entirely a consequence of that:
+`CredentialsProvider.loadClaudeCodeToken` — the only Claude path. It reads,
+in order:
 
-- macOS Claude Code stores its sign-in **in the keychain only**. There is no
-  credentials file and no supported way to make it write one, so the old
-  "import `~/.claude/.credentials.json`" advice pointed at a file that does not
-  exist on any current install.
-- Anthropic's legal-and-compliance page (*"Authentication and credential use"*,
-  2026-02-19) states plainly that third parties may not offer Claude.ai login or
-  route requests through subscription credentials. So Tokes cannot do its own
-  OAuth, however well it would work.
+1. `~/.claude/.credentials.json` — where Claude Code keeps its sign-in on
+   platforms without a keychain. Absent on a current macOS install; read first
+   because it needs no keychain access when it exists.
+2. The `Claude Code-credentials` keychain item through `/usr/bin/security`.
+   Preferred over calling the Security framework directly because the
+   keychain's approval sticks to `/usr/bin/security`, so it survives rebuilds
+   of an ad-hoc-signed Tokes.
+3. The same item through `SecItemCopyMatching`.
 
-**So the user is the actor at every step**, and Tokes never touches another
-app's credential store. Settings walks them through it:
+Nothing is configured and nothing is stored: there is no source picker, no
+token field, and no file to import. Settings shows a paragraph
+(`SettingsView.claudeConnectionHelp`) and a Test Connection button.
 
-1. **Export** — `ClaudeCodeExport.exportCommand`, copy-pasted into Terminal:
-   `security find-generic-password … > ~/.claude/tokes-credentials.json`,
-   `chmod 600`. `security` prompts for nothing when the caller owns the login
-   keychain.
-2. **Import** — the standard `NSOpenPanel` + security-scoped bookmark, panel
-   opening in `~/.claude` where the export just landed.
-3. **Optional hook** — `ClaudeCodeExport.hookSnippet`, merged into the `hooks`
-   section of `~/.claude/settings.json`. Claude Code then re-exports the current
-   token on `SessionStart` and on every `Stop`, so **the file Tokes watches
-   refreshes itself**.
+**Tokes is a passive reader.** It re-reads the sign-in whenever its cached
+token is within 60 s of expiry and never refreshes the token itself. That is
+not laziness — a refresh rotates the refresh token, so a second client on the
+same chain knocks Claude Code out of its own session.
 
-**`Stop` is the load-bearing event, and a pre-request hook alone is a trap.**
-Claude Code refreshes an expired token only *during* an API request, and both
-`SessionStart` and `UserPromptSubmit` fire *before* the first one. After an
-overnight expiry they export the dead token, so the file stays expired until
-some later prompt, however many times the user re-imports it or restarts Tokes.
-Measured 2026-09-28 with a `UserPromptSubmit` hook: a prompt at 05:46:48Z
-exported the expired token, Claude Code refreshed while answering it at
-05:46:52Z, and Tokes, restarted at 05:48:42Z, read `importedExpired` until the
-next prompt's export at 05:51:28Z. `Stop` fires after each reply, when the
-keychain already holds the refreshed token (verified with `claude -p --settings`:
-the `Stop` entry, with no `matcher`, fires once the reply has come back).
-`SessionStart` stays in the snippet for the case where another session has
-already refreshed the token. The manual export has the same ordering rule, which
-is why `importedExpired` says to *send Claude Code a prompt* first rather than
-just to open it.
+**An expired sign-in recovers when Claude Code answers a prompt, not when it
+is opened.** Claude Code refreshes an expired token only *during* an API
+request (measured 2026-09-28: a prompt at 05:46:48Z still saw the expired
+token; Claude Code refreshed while answering it at 05:46:52Z). So after an
+overnight expiry the keychain holds a dead token until the user's next reply,
+and Tokes shows `UsageError.unauthorized`, whose text says exactly that —
+"send Claude Code a prompt". Tokes then picks the new token up on its next
+poll with no action from the user. This is the whole reconnect story, and it
+replaced the export → import → hook sequence the import path needed.
 
-That third step is what makes this path livable rather than a token that dies in
-hours. Three details in `hookCommand` are deliberate and each fixes a real
-failure:
+**The residual limitation:** someone who does not use Claude Code between an
+expiry and looking at Tokes sees stale Claude data until their next prompt.
+That closes only if Anthropic ever provides a sanctioned way to read usage.
 
-- **It only writes on a *successful* keychain read.** A plain `>` redirect would
-  truncate a working export to zero bytes the moment the user is signed out,
-  turning "token expired" into a mystifying "file doesn't contain a usable token".
-- **`umask 077`**, because a redirect into an *existing* file keeps its
-  permissions but a fresh creation lands at 644.
-- **It ends in `true`**, so a signed-out session never reports a failing hook.
+### Where this stands with Anthropic
 
-**Every string the user sees comes from `ClaudeCodeExport`** — UI copy, the
-command, the hook JSON, and the filename the import panel expects. They cannot
-drift apart, and the tests pin them there. Don't hand-write any of them into the
-view.
+Unsanctioned, and it is better to say so than to imply otherwise. Anthropic's
+legal-and-compliance page (*Authentication and credential use*) says OAuth
+authentication "is designed to support ordinary use of Claude Code and other
+native Anthropic applications", that third-party developers may not "offer
+Claude.ai login into their own applications, or … route requests through Free,
+Pro, Max, or Ultra plan credentials on behalf of their users", and — in the
+text as read on 2026-11-30 — that developers "may not collect, store, or
+intermediate Claude.ai credentials or session tokens".
 
-**Tokes is a passive reader on this path.** It re-reads the file each poll and
-never refreshes the token itself. That is not laziness — refresh rotates, so two
-clients on one chain knock each other out, and the App Store build could not
-write a healed credential back to Claude Code's keychain anyway. Keeping Tokes
-read-only is what makes sharing the credential safe.
+What Tokes does against that: it offers no login, routes no inference, runs
+only on the user's own Mac, and sends the token nowhere but
+`api.anthropic.com/api/oauth/usage` to read that user's own usage. Since
+2026-11-30 it also *stores* no Claude credential — the pasted-token source was
+the one place it did, and it is gone. But it is still a third-party tool using
+a subscription token, against an undocumented endpoint. Anthropic can change
+or close that without notice, and "the user is the actor" was never an
+Anthropic distinction: it was the shape Apple's Guideline 2.5.2 forced on the
+App Store build.
 
-**Residual limitation, stated honestly:** the hook fires only when Claude Code
-runs. A user who doesn't use Claude Code before the exported token expires sees
-Claude data go stale until their next reply. `CredentialError.importedExpired` catches that at load and says
-what to do, instead of surfacing the server's bare 401 — but the limitation is
-real, and it closes only if Anthropic ever sanctions something. An outreach
-asking exactly that was sent 2026-08-20
-(`docs/.private/anthropic-permission-request.md`); no reply yet.
+An outreach asking for a sanctioned read-only usage surface was sent
+2026-08-20 (`.private/anthropic-permission-request.md`); no reply.
 
-Tests: `ClaudeCodeExportTests`, `ImportedCredentialExpiryTests`,
-`SettingsClaudeGuidanceTests`.
+Tests: `ClaudeCredentialParsingTests`, `TokenCachingTests`,
+`ClaudeConnectionTestTests`, and the Claude cases in
+`SettingsInteractionTests`. The loader itself is deliberately untested — it
+reads the real sign-in of whoever runs the suite. Everything above it takes an
+injected loader (`CredentialsProvider.loadTokenOverride`,
+`SettingsView.loadClaudeToken`).
+
+### Upgrading from 1.4.x
+
+Older builds could have `credentialSource` set to `manual` or `importedFile`,
+a stored bookmark, and a pasted token in the keychain. On first launch
+`AppDelegate.migrateSettings` deletes the two defaults keys and
+`CredentialsProvider.removeLegacyManualToken` deletes the keychain item; the
+user lands on Claude Code sign-in with nothing to do.
+
+What Tokes cannot clean up is in *Claude Code's* configuration: a user who
+installed the optional refresh hook still has it in `~/.claude/settings.json`,
+writing a live token to `~/.claude/tokes-credentials.json` after every reply.
+Nothing reads that file now. Release notes for the first Homebrew release must
+tell them to remove the hook entries and delete the file.
 
 ---
 
 ## First run
 
-A fresh install has nothing to poll and nothing to draw, so **the first launch
-ever opens Settings by itself** — the first thing the user sees is the way in,
-not a menu bar item reporting a credentials error. A setup error in the popover
+**The first launch ever opens Settings by itself.** With Claude Code signed in
+there is nothing to do there but see that it says so; without it, the first
+thing the user sees is what is missing, not a menu bar item reporting a
+credentials error. (The behaviour predates the single Claude source, when a
+fresh install genuinely had nothing to poll; whether it is still wanted is in
+`FOLLOW-UPS.md`.) A setup error in the popover
 also grows an "Open Settings…" button (`PopoverView.offersSettingsShortcut`:
 an error with *nothing ever polled* is a setup problem; once data has flowed,
 an error is a hiccup and the banner stays compact).
@@ -184,33 +189,39 @@ refactor. Tests: `FirstRunTests`, `PopoverOnboardingTests`.
 Each of these looks like the obvious answer at some point during a session.
 They are all closed:
 
-- **Read Claude Code's keychain item automatically.** Forbidden by Guideline
-  2.5.2. The sandbox kernel *permits* it, which is exactly why it looks
-  available and is not — that gap is the whole subject of
-  `docs/APP-STORE-COMPLIANCE.md`.
-- **Ship or hand over a credentials file.** A static copy expires exactly like a
-  pasted token. The import path only works because something keeps rewriting the
-  file — which is what the hook is for.
-- **Have the user paste an OAuth access token as the primary path.** Measured
-  against a live `max` subscription: hours, no refresh. It remains available as
-  a source (and it is the right *reviewer* path, since a reviewer has no Claude
-  Code install), but it cannot be how ordinary users connect.
+- **A Mac App Store build.** Shipped as far as review and rejected as
+  non-working, which recurs by construction: a reviewer has no Claude
+  subscription. And the sandbox rules out the keychain read above (Guideline
+  2.5.2 — the kernel *permits* it, the guideline does not). Retired
+  2026-11-30; see `retired/app-store-2026-11-30.md`.
+- **A user-run export plus an imported credentials file, kept fresh by a
+  Claude Code hook.** This was the App Store build's Claude path and it
+  worked, but only through three manual steps and a hand-merged hook, and
+  reconnecting after an expiry meant repeating part of it. It existed solely
+  because that build could not read the keychain. Do not bring it back as an
+  "alternative" source: with the keychain read available it adds a token file
+  on disk and nothing else.
+- **A `UserPromptSubmit` (or `SessionStart`) hook as the refresh trigger.**
+  Both fire *before* Claude Code's first API request of a turn, and the token
+  is refreshed only during one — so after an expiry they capture the dead
+  token. `Stop` was the event that worked. Moot now, recorded because it is
+  the first hook anyone reaches for.
+- **Have the user paste an OAuth access token.** Measured against a live `max`
+  subscription: hours, no refresh. It survived as a source only because an App
+  Store reviewer needed some way in. Removed 2026-11-30.
 - **A demo / sample-data mode.** Built 2026-08-20, shipped in build 5, and
-  removed from the source the same day on the operator's instruction. It worked,
-  and that was the problem: it removed *App Review's* dependency on a credential
-  while leaving real users with no way to connect, disguising the blocker as
-  solved. It will look like an obvious idea again. It is not one.
+  removed from the source the same day on the operator's instruction. It
+  removed *App Review's* dependency on a credential while leaving real users
+  with no way to connect, disguising the blocker as solved.
 - **Tokes doing its own Claude OAuth**, including borrowing Claude Code's Client
   ID Metadata Document. Mechanically plausible — refresh tokens rotate and renew
   indefinitely, so a chain never expires — but Anthropic publishes no
   `/.well-known/oauth-authorization-server` on any of its hosts (no registration
   endpoint), and borrowing Claude Code's `client_id` would make the consent
   screen read "Claude Code" inside an app named Dev Tokes. That is an honesty
-  objection, not a technical one. **And the 2026-02-19 policy forbids offering
-  Claude.ai login regardless of whether it would work**, which settles it. A
-  probe of whether the authorize endpoint resolves an arbitrary CIMD URL is
-  blocked at the HTTP layer by a Cloudflare challenge and is browser-only;
-  worth a minute if the outreach ever needs technical framing, worth nothing
-  otherwise.
+  objection, not a technical one. **And Anthropic's policy forbids offering
+  Claude.ai login regardless of whether it would work**, which settles it.
+- **Tokes refreshing Claude Code's token itself.** Refresh rotates; two clients
+  on one chain knock each other out.
 - **`claude setup-token`.** Its tokens carry `user:inference` scope and get 403
   on the usage endpoint.

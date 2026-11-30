@@ -5,7 +5,6 @@ import SwiftUI
 enum SettingsKeys {
     static let refreshInterval = "refreshInterval"
     static let menuBarLabel = "menuBarLabel"
-    static let credentialSource = "credentialSource"
     static let copilotEnabled = "copilotEnabled"
     static let copilotCredentialSource = "copilotCredentialSource"
     static let copilotPlan = "copilotPlan"
@@ -14,14 +13,20 @@ enum SettingsKeys {
     /// Whether the 5-hour session limit is drawn at all. Plans without a
     /// session window (Claude Ultra) make it an empty row and an empty bar.
     static let showSession = "showSession"
-    /// Security-scoped bookmarks for user-imported credentials files.
-    static let claudeCredentialFile = "claudeCredentialFileBookmark"
+    /// Security-scoped bookmark for the user-imported Copilot config file.
     static let copilotCredentialFile = "copilotCredentialFileBookmark"
     /// Set after the first launch ever; gates the one-time welcome behavior.
     static let didCompleteFirstRun = "didCompleteFirstRun"
 
     /// Pre-picker on/off toggle for the menu bar text, migrated to `menuBarLabel`.
     static let legacyShowLabel = "showLabel"
+    /// Left behind by builds that offered three Claude credential sources
+    /// (through 1.4.x): the selected source and the imported-file bookmark.
+    /// Claude now has exactly one source — Claude Code's own sign-in — so
+    /// nothing reads these; `AppDelegate.migrateSettings` deletes them, and
+    /// `isFirstRun` still counts them as evidence of an earlier install.
+    static let legacyCredentialSource = "credentialSource"
+    static let legacyClaudeCredentialFile = "claudeCredentialFileBookmark"
 }
 
 /// Which measurement the menu bar draws as text beside the icon.
@@ -93,59 +98,14 @@ enum MenuBarLabel: String, CaseIterable {
     }
 }
 
-/// Where the Claude OAuth token comes from.
+/// Where the GitHub token comes from. `.githubApp` is the sanctioned path —
+/// the user signs in through GitHub's device flow, and usage comes from the
+/// documented billing report endpoints. `.editor` reads the Copilot plugin's
+/// own config and the `gh` CLI.
 ///
-/// `.claudeCode` reads the credential store Claude Code owns, so it is compiled
-/// out of the App Store build entirely — see `Capabilities`. The other two are
-/// offered by every build: a file the user picks in an open panel is inside the
-/// sandbox by macOS' own definition, and the manual token lives in Tokes' own
-/// keychain item.
-enum CredentialSource: String, CaseIterable {
-    case claudeCode
-    case importedFile
-    case manual
-
-    /// Radio-button title shown in Settings.
-    var displayName: String {
-        switch self {
-        case .claudeCode: return "Use Claude Code sign-in (automatic)"
-        case .importedFile: return "Import a Claude Code credentials file"
-        case .manual: return "Manual OAuth token"
-        }
-    }
-
-    /// The sources this build offers, most automatic first.
-    static func available(for distribution: Distribution = .current) -> [CredentialSource] {
-        switch distribution {
-        case .direct: return [.claudeCode, .importedFile, .manual]
-        case .appStore: return [.importedFile, .manual]
-        }
-    }
-
-    /// First-run selection for this build.
-    static func defaultSource(for distribution: Distribution = .current) -> CredentialSource {
-        available(for: distribution)[0]
-    }
-
-    /// Falls back to this build's default when the stored value names a source
-    /// this build doesn't offer.
-    func normalized(for distribution: Distribution = .current) -> CredentialSource {
-        Self.available(for: distribution).contains(self)
-            ? self : Self.defaultSource(for: distribution)
-    }
-
-    /// Reads the stored selection, normalized to something this build offers.
-    static func current(in defaults: UserDefaults = .standard) -> CredentialSource {
-        (CredentialSource(rawValue: defaults.string(forKey: SettingsKeys.credentialSource) ?? "")
-            ?? defaultSource()).normalized()
-    }
-}
-
-/// Where the GitHub token comes from. `.editor` reads the Copilot plugin's own
-/// config and the `gh` CLI, so it is compiled out of the App Store build for the
-/// same reason `CredentialSource.claudeCode` is. `.githubApp` is the sanctioned
-/// path — the user signs in through GitHub's device flow, and usage comes from
-/// the documented billing report endpoints — so every build offers it.
+/// Claude has no counterpart to this enum: its one source is Claude Code's own
+/// sign-in (`CredentialsProvider.loadClaudeCodeToken`), so there is nothing to
+/// pick.
 enum CopilotCredentialSource: String, CaseIterable {
     case githubApp
     case editor
@@ -162,36 +122,17 @@ enum CopilotCredentialSource: String, CaseIterable {
         }
     }
 
-    /// The sources this build offers, recommended first.
-    static func available(for distribution: Distribution = .current) -> [CopilotCredentialSource] {
-        switch distribution {
-        case .direct: return [.githubApp, .editor, .importedFile, .manual]
-        case .appStore: return [.githubApp, .importedFile, .manual]
-        }
-    }
+    /// First-run selection. `.editor` rather than the recommended sign-in: it
+    /// works with no setup for the users who already have it, and flipping
+    /// their default to a source that needs a sign-in would break working
+    /// installs.
+    static func defaultSource() -> CopilotCredentialSource { .editor }
 
-    /// First-run selection for this build. The App Store build starts on the
-    /// sanctioned sign-in; the direct build keeps `.editor`, which works with
-    /// no setup for the users who already have it — flipping their default to
-    /// a source that needs a sign-in would break working installs.
-    static func defaultSource(for distribution: Distribution = .current) -> CopilotCredentialSource {
-        switch distribution {
-        case .direct: return .editor
-        case .appStore: return .githubApp
-        }
-    }
-
-    /// Falls back to this build's default when the stored value names a source
-    /// this build doesn't offer.
-    func normalized(for distribution: Distribution = .current) -> CopilotCredentialSource {
-        Self.available(for: distribution).contains(self)
-            ? self : Self.defaultSource(for: distribution)
-    }
-
-    /// Reads the stored selection, normalized to something this build offers.
+    /// Reads the stored selection, falling back to the default when the key
+    /// is unset or names a source that no longer exists.
     static func current(in defaults: UserDefaults = .standard) -> CopilotCredentialSource {
-        (CopilotCredentialSource(rawValue: defaults.string(forKey: SettingsKeys.copilotCredentialSource) ?? "")
-            ?? defaultSource()).normalized()
+        CopilotCredentialSource(rawValue: defaults.string(forKey: SettingsKeys.copilotCredentialSource) ?? "")
+            ?? defaultSource()
     }
 }
 

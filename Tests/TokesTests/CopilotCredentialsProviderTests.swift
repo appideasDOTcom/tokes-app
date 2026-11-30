@@ -41,11 +41,7 @@ final class CopilotConfigParsingTests: XCTestCase {
     }
 }
 
-#if !TOKES_APP_STORE
-
-/// File-lookup order within a (temp) Copilot config directory. The editor reader
-/// is compiled out of the App Store build, so this suite is too — that this file
-/// stops compiling under `-DTOKES_APP_STORE` without the guard is the point.
+/// File-lookup order within a (temp) Copilot config directory.
 final class CopilotEditorTokenLookupTests: XCTestCase {
     private var configDir: URL!
     private var provider: CopilotCredentialsProvider!
@@ -85,11 +81,10 @@ final class CopilotEditorTokenLookupTests: XCTestCase {
     }
 }
 
-#endif  // !TOKES_APP_STORE
-
-/// The Copilot half of `loadToken()`'s source dispatch — see
-/// `ClaudeCredentialDispatchTests` for why the `loadTokenOverride` suites do
-/// not reach it.
+/// `loadToken()`'s source dispatch — the switch that turns the user's Settings
+/// choice into an actual token. The `loadTokenOverride` suites do not reach
+/// it: the override is checked *before* it. These drive it for real, against
+/// an injected defaults domain, keychain slot, and temp-directory file.
 final class CopilotCredentialDispatchTests: XCTestCase {
     private let suite = "com.appideas.tokes.tests.copilotdispatch.\(UUID().uuidString)"
     private let service = "com.appideas.tokes.tests"
@@ -185,25 +180,11 @@ final class CopilotCredentialDispatchTests: XCTestCase {
         }
     }
 
-    /// The equivalent of the Claude `claudeCode` case: an `editor` selection
-    /// carried in from the Homebrew build.
-    func testAStoredEditorSelectionIsHandledByThisBuild() throws {
-        defaults.set(CopilotCredentialSource.editor.rawValue,
-                     forKey: SettingsKeys.copilotCredentialSource)
-        try importFile(#"{"github.com":{"oauth_token":"gho_imported"}}"#)
-
-        #if TOKES_APP_STORE
-            // `editor` normalizes to the sanctioned GitHub sign-in, whose
-            // pipeline lives in GitHubBillingFetcher — the poller dispatches
-            // there before this provider, so reaching it is an error, not a
-            // fallback to the imported file.
-            XCTAssertEqual(CopilotCredentialSource.current(in: defaults), .githubApp)
-            XCTAssertThrowsError(try provider.accessToken()) { error in
-                XCTAssertEqual(error as? CopilotCredentialError, .sourceUnavailable)
-            }
-        #else
-            XCTAssertEqual(CopilotCredentialSource.current(in: defaults), .editor)
-        #endif
+    /// A stored value naming a source that no longer exists falls back to
+    /// the default rather than to whichever case happens to be last.
+    func testAnUnknownStoredSourceFallsBackToTheDefault() {
+        defaults.set("bogus", forKey: SettingsKeys.copilotCredentialSource)
+        XCTAssertEqual(CopilotCredentialSource.current(in: defaults), .editor)
     }
 }
 

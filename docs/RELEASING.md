@@ -1,58 +1,99 @@
 # Releasing Tokes
 
-## One-time setup — half done
-
-`appideasDOTcom/homebrew-tap` exists and is public, but **it is empty**: no cask
-has ever been pushed to it. So the install command below does not work yet, and
-`packaging/homebrew/tokes.rb` in this repo is still the 1.0.0 template with a
-placeholder sha256. Finish it with:
+Tokes ships one way: a Developer ID signed, notarized zip attached to a GitHub
+release, installed through the company Homebrew tap.
 
 ```sh
-gh repo clone appideasDOTcom/homebrew-tap
-mkdir -p homebrew-tap/Casks
-cp packaging/homebrew/tokes.rb homebrew-tap/Casks/
-# Bump version + sha256 from the release notes first, then commit and push.
+brew install --cask appideasDOTcom/tap/tokes
 ```
 
-Two GitHub releases exist already (v1.0.0, v1.2.0) — the tag → CI → release path
-works. Only the tap side is unfinished. Neither release is notarized, which is
-why the cask still needs its `caveats` block.
+There is no Mac App Store build. It was retired on 2026-11-30; the reasoning
+and what was removed are in `retired/app-store-2026-11-30.md`.
+
+## State of the pipeline (2026-11-30)
+
+Read this before assuming any of it has run.
+
+- **No notarized release exists yet.** `v1.0.0`, `v1.2.0` and `v1.4.2` are
+  ad-hoc signed (v1.4.2 has no zip at all), so `brew install` does not work
+  today. The tap checkout carries a `Casks/tokes.rb` with placeholder
+  `version`/`sha256` that must not be pushed until it is stamped.
+- **`scripts/release.sh --dist` has never run end to end.** The login keychain
+  holds a `Developer ID Application` identity and the script discovers it, but
+  signing, notarizing and stapling were written, not exercised. The ad-hoc
+  path (`scripts/release.sh`) and every refusal in `scripts/cask.sh` are
+  tested.
+- **CI signs only when its five secrets exist**, and they are not set. Until
+  they are, a tag publishes an ad-hoc zip — which `scripts/cask.sh` refuses.
 
 ## Each release
 
-1. Set the version in `scripts/Info.plist` (`CFBundleShortVersionString`).
-2. Commit, then tag `v<version>` (e.g. `v1.0.0`) and push the tag.
-   The tag triggers `.github/workflows/build.yml`: tests → build →
-   GitHub release with `Tokes-<version>.zip` attached and its sha256 in the notes.
+1. Set `CFBundleShortVersionString` in `scripts/Info.plist` (see *Version
+   numbering* — release versions are even).
+2. Run the end-to-end smoke once, deliberately; it steals focus while it runs:
+
+   ```sh
+   scripts/e2e-smoke.sh                 # real status item -> popover -> close
+   ```
+
+3. Commit, tag `v<version>`, push the tag. `.github/workflows/build.yml` runs
+   the tests, builds the zip, and publishes it to the `v<version>` release
+   with its sha256 in the notes.
    **Don't create the release by hand first.** The workflow reuses an existing
    release and replaces its assets (`gh release upload --clobber`), but v1.4.2
    was created manually before the old workflow ran, which failed on "already
    exists" and left that release with no zip.
-3. In the tap repo, update `Casks/tokes.rb`: bump `version`, paste the sha256
-   from the release notes. Commit and push.
+4. Stamp the cask from the published asset and push the tap:
 
-Users will install with — once the tap actually has a cask in it:
+   ```sh
+   scripts/cask.sh --tap /path/to/homebrew-tap      # or TOKES_TAP_DIR=...
+   ```
 
-```sh
-brew install appideasDOTcom/tap/tokes
-```
+   It downloads the zip from the URL the cask will carry — so the sha256 is of
+   the bytes `brew` will fetch, not of a local build — checks that it is
+   notarized and stapled and holds the version in `Info.plist`, then writes
+   `Casks/tokes.rb` from `packaging/homebrew/tokes.rb`. It does not commit.
+   **Edit the cask in the template, never in the tap**: the next stamp
+   overwrites the tap's copy.
+5. Update `product.facts` and `docs/marketing-facts.md` if this release is the
+   one that makes an install path start working (`FOLLOW-UPS.md`).
 
-## Local packaging (without CI)
-
-```sh
-scripts/release.sh                                   # ad-hoc signed
-scripts/release.sh --sign "Developer ID Application: ..." --notarize <profile>
-```
-
-Prints the zip path and sha256. Once builds are signed + notarized, remove the
-`caveats` block from the cask.
-
-Before tagging, run the end-to-end smoke once, deliberately (it steals focus
-while it runs):
+## Signing and notarization
 
 ```sh
-scripts/e2e-smoke.sh                    # real status item -> popover -> close
+scripts/release.sh           # ad-hoc signed: runs here, Gatekeeper-blocked elsewhere
+scripts/release.sh --dist    # Developer ID signed, notarized, stapled
 ```
+
+`--dist` takes no arguments and no secrets. The signing identity is discovered
+in the login keychain (it must hold exactly one `Developer ID Application`
+identity; `--sign` chooses when there are several). Notarization authenticates
+with the App Store Connect API key in `packaging/appstore/asc-credentials.env`
+— git-ignored, described by the `.example` beside it — or with
+`ASC_KEY_ID` / `ASC_ISSUER_ID` / `ASC_P8` in the environment, or with
+`--notarize <notarytool-keychain-profile>`. The directory is still called
+`appstore` because the key *is* an App Store Connect key; nothing else of the
+App Store pipeline remains.
+
+To have CI produce the notarized zip on a tag, add five repository secrets:
+
+| Secret | Value |
+|---|---|
+| `DEVELOPER_ID_P12` | base64 of the Developer ID Application certificate + key, exported from Keychain Access |
+| `DEVELOPER_ID_P12_PASSWORD` | the export password |
+| `ASC_KEY_ID`, `ASC_ISSUER_ID` | the API key's identifiers |
+| `ASC_P8` | the full text of the `.p8` file |
+
+Without them — and always on `develop` and pull requests — CI builds ad-hoc.
+The release notes say which kind a build is. If the secrets are never added,
+the alternative is to run `scripts/release.sh --dist` locally *after* the tag's
+CI run has finished and replace the asset with
+`gh release upload v<version> build/Tokes-<version>.zip --clobber`; uploading
+before CI finishes loses, because CI clobbers the asset with its own.
+
+**The Developer ID private key exists only where it was generated.** Keep the
+exported `.p12` somewhere safe: losing the keychain without it means
+revoke-and-reissue.
 
 ## Version numbering
 
@@ -67,68 +108,19 @@ So 1.4.0 and 1.4.2 are release candidates within the 1.4 line; 1.4.1 and 1.4.3
 are test builds. Work toward the *next* release line happens at 1.5.x and lands
 as 1.6.0. Never publish an odd number in either position.
 
-`CFBundleVersion` is separate and **monotonic across the whole app** — it is
-never reset when the marketing version changes. App Store Connect rejects a
-duplicate, and `scripts/appstore.sh --upload` checks for one before it builds.
-
-`scripts/appstore.sh --sync-version` pushes `CFBundleShortVersionString` from
-`scripts/Info.plist` to the App Store Connect version record. They must agree or
-the build never appears in the version's build picker, with no error saying why.
+`CFBundleVersion` is separate and monotonic across the whole app — it is never
+reset when the marketing version changes. Nothing enforces that any more (App
+Store Connect used to); keep it anyway, since it is what distinguishes two
+builds of one marketing version.
 
 ## Architecture
 
-Both flavors build universal (`arm64` + `x86_64`). Apple is retiring Intel *app*
+The build is universal (`arm64` + `x86_64`). Apple is retiring Intel *app*
 support, not universal binaries — Rosetta never touches a universal build. macOS
 27 drops Intel Macs, but `LSMinimumSystemVersion` is 14.0 and Sonoma/Sequoia run
 on plenty of 2017-2020 Intel hardware whose owners can never move past macOS 26.
 Revisit when the deployment target passes 26. `--universal` is the default;
 nothing disables it short of editing `build.sh`.
-
-## Mac App Store
-
-A separate artifact from the notarized zip above, built from the same source
-with `-DTOKES_APP_STORE`. Read `APP-STORE-COMPLIANCE.md` for the design and
-`.private/APP-STORE-SUBMISSION.md` for what is left to submit — the first explains what
-that flag removes and why, the second carries the current App Store Connect
-state and the blockers no script can supply. `CREDENTIALS.md` covers the third
-thing a release touches: how a user connects each provider, which differs by
-flavor and is the part most easily broken by a well-meaning refactor. The
-one-time account setup is done and recorded in
-`retired/appstore-account-setup-2026-08-19.md`.
-
-Build and audit locally, no Apple certificates required:
-
-```sh
-scripts/build.sh --app-store      # sandboxed, ad-hoc signed -> build/appstore/Tokes.app
-scripts/verify-appstore.sh        # static + runtime compliance audit
-```
-
-Certificates and the provisioning profile, once per team:
-
-```sh
-scripts/appstore-certs.py           # reads packaging/appstore/asc-credentials.env
-```
-
-Package and ship a submission — no arguments, no secrets:
-
-```sh
-scripts/appstore.sh                 # build, sign, audit, .pkg
-scripts/appstore.sh --validate
-scripts/appstore.sh --upload
-scripts/appstore.sh --build-status
-```
-
-`appstore.sh` runs `verify-appstore.sh` and refuses to package if it fails, and
-`--upload` refuses a `CFBundleVersion` already uploaded before it builds
-anything. Bump it in `scripts/Info.plist` for every upload — App Store Connect
-rejects a duplicate even when the marketing version is unchanged. Uploading does
-not submit for review; the build waits in App Store Connect until a human
-submits it.
-
-Both pipelines have to keep working. `scripts/test.sh` runs the suite in both
-configurations, and one workflow enforces it: `build.yml` runs the suite plus the
-App Store audit on every push to `main`/`develop`, every pull request, every
-`v*` tag and every manual run, before it builds anything.
 
 ## Where builds live
 

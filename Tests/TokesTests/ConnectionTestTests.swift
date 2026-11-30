@@ -2,38 +2,19 @@ import XCTest
 
 @testable import Tokes
 
-/// Settings' "Test Connection" buttons — the app's only self-diagnostic, and
-/// the first thing a new App Store user presses after importing a credentials
-/// file.
+/// Settings' "Test Connection" buttons — the app's only self-diagnostic.
 ///
 /// The buttons themselves cannot be pressed by a test: a SwiftUI action closure
 /// in a view that is never rendered into a window never runs. What is asserted
-/// here is everything the press does — resolve a token from the selected
-/// source, fetch once, and turn either result into the line the user reads.
-/// Both take an injected `URLSession`, which is the change that made them
-/// reachable at all; before it they built `UsageClient()` inline and would have
-/// hit the live endpoint.
+/// here is everything the press does — obtain a token, fetch once, and turn
+/// either result into the line the user reads. Both take an injected
+/// `URLSession`, and the Claude one an injected token loader: the real loader
+/// reads the user's own Claude Code sign-in, which is not a test's business.
 final class ClaudeConnectionTestTests: XCTestCase {
-    private let suite = "com.appideas.tokes.tests.claudeconntest"
-    private var defaults: UserDefaults!
-    private var directory: URL!
-    private var file: ImportedCredentialFile!
-
     private let twoLimits = #"{"limits":[{"kind":"session","percent":24},{"kind":"weekly_all","percent":8}]}"#
-
-    override func setUp() {
-        super.setUp()
-        UserDefaults.standard.removePersistentDomain(forName: suite)
-        defaults = UserDefaults(suiteName: suite)
-        directory = TestFixtures.tempDirectory()
-        file = ImportedCredentialFile(defaultsKey: "connTestBookmark",
-                                      describing: "Claude Code credentials", defaults: defaults)
-    }
 
     override func tearDown() {
         MockURLProtocol.handler = nil
-        try? FileManager.default.removeItem(at: directory)
-        UserDefaults.standard.removePersistentDomain(forName: suite)
         super.tearDown()
     }
 
@@ -44,101 +25,80 @@ final class ClaudeConnectionTestTests: XCTestCase {
         }
     }
 
-    private func outcome(_ source: CredentialSource,
-                         pasted: String = "") async -> SettingsView.TestOutcome {
-        await SettingsView.claudeTestOutcome(source: source, pastedToken: pasted,
-                                             file: file, session: mockSession())
-    }
-
-    private func importFile(_ body: String) throws {
-        let url = directory.appendingPathComponent("creds.json")
-        try Data(body.utf8).write(to: url)
-        try file.store(url)
+    private func outcome(token: String = "tok-123") async -> SettingsView.TestOutcome {
+        await SettingsView.claudeTestOutcome(loadToken: { token }, session: mockSession())
     }
 
     // MARK: - Success
 
-    func testAPastedTokenReportsTheLimitCount() async {
+    func testAWorkingSignInReportsTheLimitCount() async {
         respond(status: 200, body: twoLimits)
-        let result = await outcome(.manual, pasted: "tok-123")
+        let result = await outcome()
 
         XCTAssertTrue(result.passed)
         XCTAssertEqual(result.message, "Connected — 2 limits reported")
     }
 
-    func testThePastedTokenIsTheOneSent() async {
+    func testTheLoadedTokenIsTheOneSent() async {
         var authorization: String?
         MockURLProtocol.handler = { [twoLimits] request in
             authorization = request.value(forHTTPHeaderField: "Authorization")
             return (HTTPURLResponse(url: request.url!, statusCode: 200,
                                     httpVersion: nil, headerFields: nil)!, Data(twoLimits.utf8))
         }
-        _ = await outcome(.manual, pasted: "tok-abc")
+        _ = await outcome(token: "tok-abc")
 
-        // Tests the *pasted* field, not whatever is saved in the keychain —
-        // pressing Test before Save has to check what is on screen.
         XCTAssertEqual(authorization, "Bearer tok-abc")
     }
 
-    func testAnImportedFileIsReadAndUsed() async throws {
-        try importFile(#"{"claudeAiOauth":{"accessToken":"file-tok"}}"#)
-        var authorization: String?
-        MockURLProtocol.handler = { [twoLimits] request in
-            authorization = request.value(forHTTPHeaderField: "Authorization")
-            return (HTTPURLResponse(url: request.url!, statusCode: 200,
-                                    httpVersion: nil, headerFields: nil)!, Data(twoLimits.utf8))
-        }
-        let result = await outcome(.importedFile)
+    // MARK: - Failure
 
-        XCTAssertTrue(result.passed)
-        XCTAssertEqual(authorization, "Bearer file-tok")
-    }
-
-    // MARK: - Failure, per source
-
-    func testAnEmptyPastedTokenFailsBeforeAnyRequest() async {
+    /// No Claude Code sign-in on this Mac: the loader's own message is what
+    /// the user reads, and the API is never asked.
+    func testAMissingSignInFailsBeforeAnyRequest() async {
         var requested = false
         MockURLProtocol.handler = { _ in
             requested = true
             throw URLError(.badServerResponse)
         }
-        let result = await outcome(.manual, pasted: "")
+        let result = await SettingsView.claudeTestOutcome(
+            loadToken: { throw CredentialError.notFound }, session: mockSession())
 
         XCTAssertFalse(result.passed)
-        XCTAssertEqual(result.message, CredentialError.manualMissing.errorDescription)
+        XCTAssertEqual(result.message, CredentialError.notFound.errorDescription)
         XCTAssertFalse(requested, "no point asking the API with no token")
     }
 
-    func testNoImportedFileSaysSoRatherThanFailingAtTheAPI() async {
+    func testADeniedKeychainSaysSo() async {
         respond(status: 200, body: twoLimits)
-        let result = await outcome(.importedFile)
+        let result = await SettingsView.claudeTestOutcome(
+            loadToken: { throw CredentialError.denied }, session: mockSession())
 
         XCTAssertFalse(result.passed)
-        XCTAssertEqual(result.message, ImportedFileError.notImported("Claude Code credentials")
-            .errorDescription)
+        XCTAssertEqual(result.message, CredentialError.denied.errorDescription)
     }
 
-    func testAnUnusableImportedFileSaysSo() async throws {
-        try importFile(#"{"not":"credentials"}"#)
-        respond(status: 200, body: twoLimits)
-        let result = await outcome(.importedFile)
-
-        XCTAssertFalse(result.passed)
-        XCTAssertTrue(result.message.contains("usable token"), result.message)
-    }
-
-    /// The reason someone presses this button: a token that no longer works.
+    /// The reason someone presses this button: a sign-in that no longer works.
     func testARejectedTokenSurfacesTheUnauthorizedGuidance() async {
         respond(status: 401, body: "")
-        let result = await outcome(.manual, pasted: "expired")
+        let result = await outcome(token: "expired")
 
         XCTAssertFalse(result.passed)
         XCTAssertEqual(result.message, UsageError.unauthorized.errorDescription)
     }
 
+    /// The fix for an expired sign-in is a *prompt*, not opening the app:
+    /// Claude Code refreshes only during a request (measured 2026-09-28), so
+    /// "open Claude Code" was advice that left the token dead.
+    func testTheUnauthorizedGuidanceNamesThePrompt() {
+        let text = UsageError.unauthorized.errorDescription ?? ""
+        XCTAssertTrue(text.contains("Send Claude Code a prompt"), text)
+        XCTAssertFalse(text.localizedCaseInsensitiveContains("Settings"), text)
+    }
+
     func testAServerErrorSurfacesItsStatus() async {
         respond(status: 500, body: "")
-        let result = await outcome(.manual, pasted: "tok")
+        let result = await outcome()
 
         XCTAssertFalse(result.passed)
         XCTAssertEqual(result.message, "Usage API returned HTTP 500.")
@@ -146,23 +106,10 @@ final class ClaudeConnectionTestTests: XCTestCase {
 
     func testBeingOfflineSurfacesFoundationsMessage() async {
         MockURLProtocol.handler = { _ in throw URLError(.notConnectedToInternet) }
-        let result = await outcome(.manual, pasted: "tok")
+        let result = await outcome()
 
         XCTAssertFalse(result.passed)
         XCTAssertFalse(result.message.isEmpty)
-    }
-
-    /// The App Store build ships no Claude Code reader, so selecting it — which
-    /// only a settings file carried in from the Homebrew build can do — has to
-    /// say that rather than crash or hang.
-    func testTheClaudeCodeSourceInTheAppStoreBuild() async throws {
-        #if TOKES_APP_STORE
-            let result = await outcome(.claudeCode)
-            XCTAssertFalse(result.passed)
-            XCTAssertEqual(result.message, CredentialError.sourceUnavailable.errorDescription)
-        #else
-            throw XCTSkip("the direct build reads Claude Code's own store; not a test's business")
-        #endif
     }
 }
 
@@ -263,15 +210,5 @@ final class CopilotConnectionTestTests: XCTestCase {
         XCTAssertFalse(result.passed)
         XCTAssertEqual(result.message,
                        ImportedFileError.notImported("Copilot config").errorDescription)
-    }
-
-    func testTheEditorSourceInTheAppStoreBuild() async throws {
-        #if TOKES_APP_STORE
-            let result = await outcome(.editor)
-            XCTAssertFalse(result.passed)
-            XCTAssertEqual(result.message, CopilotCredentialError.sourceUnavailable.errorDescription)
-        #else
-            throw XCTSkip("the direct build reads the plugin's own config; not a test's business")
-        #endif
     }
 }

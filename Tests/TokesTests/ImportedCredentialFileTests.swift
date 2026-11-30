@@ -3,9 +3,8 @@ import XCTest
 @testable import Tokes
 
 /// The user-imported credentials file: bookmark persistence, re-reading after
-/// rotation, and the two providers' parsers on top of it. This is the only
-/// automatic credential path the App Store build ships, so it carries the weight
-/// the Claude Code / editor readers carry in the direct build.
+/// rotation, and the Copilot config parser on top of it — the only source that
+/// still imports a file.
 final class ImportedCredentialFileTests: XCTestCase {
     private var directory: URL!
     private var defaults: UserDefaults!
@@ -37,8 +36,8 @@ final class ImportedCredentialFileTests: XCTestCase {
         return url
     }
 
-    private func claudeCredentials(token: String) -> String {
-        #"{"claudeAiOauth":{"accessToken":"\#(token)","expiresAt":4102444800000}}"#
+    private func copilotConfig(token: String) -> String {
+        #"{"github.com:Iv1.x":{"oauth_token":"\#(token)"}}"#
     }
 
     // MARK: - Bookmark lifecycle
@@ -52,50 +51,50 @@ final class ImportedCredentialFileTests: XCTestCase {
     }
 
     func testStoreThenReadRoundTrips() throws {
-        let url = try write(claudeCredentials(token: "tok-1"))
+        let url = try write(copilotConfig(token: "tok-1"))
         try file.store(url)
 
         XCTAssertTrue(file.hasImport)
         // Bookmark resolution returns the canonical path (/var -> /private/var).
         XCTAssertEqual(file.displayPath.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path },
                        url.resolvingSymlinksInPath().path)
-        XCTAssertEqual(String(data: try file.read(), encoding: .utf8), claudeCredentials(token: "tok-1"))
+        XCTAssertEqual(String(data: try file.read(), encoding: .utf8), copilotConfig(token: "tok-1"))
     }
 
     /// The reason a bookmark is stored rather than the file's contents: the tool
     /// that owns the file rotates the token, and Tokes has to follow it.
     func testRereadPicksUpARotatedToken() throws {
-        let url = try write(claudeCredentials(token: "tok-1"))
+        let url = try write(copilotConfig(token: "tok-1"))
         try file.store(url)
-        XCTAssertEqual(try CredentialsProvider.loadImportedToken(from: file).0, "tok-1")
+        XCTAssertEqual(try CopilotCredentialsProvider.loadImportedToken(from: file), "tok-1")
 
-        try write(claudeCredentials(token: "tok-2"))
-        XCTAssertEqual(try CredentialsProvider.loadImportedToken(from: file).0, "tok-2")
+        try write(copilotConfig(token: "tok-2"))
+        XCTAssertEqual(try CopilotCredentialsProvider.loadImportedToken(from: file), "tok-2")
     }
 
     /// Credential writers replace the file rather than truncating it, which
     /// gives the new contents a new inode. The bookmark has to survive that.
     func testRereadSurvivesAnAtomicReplacement() throws {
-        let url = try write(claudeCredentials(token: "tok-1"))
+        let url = try write(copilotConfig(token: "tok-1"))
         try file.store(url)
-        XCTAssertEqual(try CredentialsProvider.loadImportedToken(from: file).0, "tok-1")
+        XCTAssertEqual(try CopilotCredentialsProvider.loadImportedToken(from: file), "tok-1")
 
-        try Data(claudeCredentials(token: "tok-rotated").utf8).write(to: url, options: .atomic)
-        XCTAssertEqual(try CredentialsProvider.loadImportedToken(from: file).0, "tok-rotated")
+        try Data(copilotConfig(token: "tok-rotated").utf8).write(to: url, options: .atomic)
+        XCTAssertEqual(try CopilotCredentialsProvider.loadImportedToken(from: file), "tok-rotated")
     }
 
     func testBookmarkPersistsAcrossInstances() throws {
-        let url = try write(claudeCredentials(token: "tok-1"))
+        let url = try write(copilotConfig(token: "tok-1"))
         try file.store(url)
 
         let reopened = ImportedCredentialFile(defaultsKey: "testBookmark", describing: "test credentials",
                                               defaults: defaults)
         XCTAssertTrue(reopened.hasImport)
-        XCTAssertEqual(try CredentialsProvider.loadImportedToken(from: reopened).0, "tok-1")
+        XCTAssertEqual(try CopilotCredentialsProvider.loadImportedToken(from: reopened), "tok-1")
     }
 
     func testClearForgetsTheFile() throws {
-        try file.store(try write(claudeCredentials(token: "tok-1")))
+        try file.store(try write(copilotConfig(token: "tok-1")))
         file.clear()
 
         XCTAssertFalse(file.hasImport)
@@ -104,7 +103,7 @@ final class ImportedCredentialFileTests: XCTestCase {
     }
 
     func testDeletedFileSurfacesAnActionableError() throws {
-        let url = try write(claudeCredentials(token: "tok-1"))
+        let url = try write(copilotConfig(token: "tok-1"))
         try file.store(url)
         try FileManager.default.removeItem(at: url)
 
@@ -116,36 +115,28 @@ final class ImportedCredentialFileTests: XCTestCase {
         }
     }
 
-    func testTwoProvidersKeepSeparateBookmarks() throws {
-        let claude = ImportedCredentialFile(defaultsKey: SettingsKeys.claudeCredentialFile,
-                                            describing: "Claude", defaults: defaults)
-        let copilot = ImportedCredentialFile(defaultsKey: SettingsKeys.copilotCredentialFile,
-                                             describing: "Copilot", defaults: defaults)
-        try claude.store(try write(claudeCredentials(token: "claude-tok"), to: "claude.json"))
-        try copilot.store(try write(#"{"github.com:Iv1.x":{"oauth_token":"gh-tok"}}"#, to: "apps.json"))
+    /// Bookmarks are keyed, so a second file under another key never
+    /// overwrites the first.
+    func testDifferentKeysKeepSeparateBookmarks() throws {
+        let other = ImportedCredentialFile(defaultsKey: "otherBookmark",
+                                           describing: "other", defaults: defaults)
+        try file.store(try write(copilotConfig(token: "first-tok"), to: "first.json"))
+        try other.store(try write(copilotConfig(token: "second-tok"), to: "second.json"))
 
-        XCTAssertEqual(try CredentialsProvider.loadImportedToken(from: claude).0, "claude-tok")
-        XCTAssertEqual(try CopilotCredentialsProvider.loadImportedToken(from: copilot), "gh-tok")
+        XCTAssertEqual(try CopilotCredentialsProvider.loadImportedToken(from: file), "first-tok")
+        XCTAssertEqual(try CopilotCredentialsProvider.loadImportedToken(from: other), "second-tok")
     }
 
     // MARK: - Parsing on top of the imported file
 
-    func testClaudeTokenAndExpiryComeThrough() throws {
-        try file.store(try write(claudeCredentials(token: "tok-1")))
-        let (token, expiry) = try CredentialsProvider.loadImportedToken(from: file)
-        XCTAssertEqual(token, "tok-1")
-        XCTAssertEqual(expiry?.timeIntervalSince1970 ?? 0, 4_102_444_800, accuracy: 0.001)
-    }
-
     func testWrongFileTypeIsRejectedRatherThanMisread() throws {
         try file.store(try write(#"{"some":"other json"}"#))
-        XCTAssertThrowsError(try CredentialsProvider.loadImportedToken(from: file)) { error in
+        XCTAssertThrowsError(try CopilotCredentialsProvider.loadImportedToken(from: file)) { error in
             guard let error = error as? ImportedFileError else {
                 return XCTFail("expected ImportedFileError, got \(error)")
             }
             XCTAssertTrue(error.errorDescription!.contains("usable token"))
         }
-        XCTAssertThrowsError(try CopilotCredentialsProvider.loadImportedToken(from: file))
     }
 
     func testCopilotHostsJsonShapeAlsoParses() throws {
@@ -157,20 +148,19 @@ final class ImportedCredentialFileTests: XCTestCase {
         XCTAssertNotNil(ImportedFileError.notImported("x").errorDescription)
         XCTAssertNotNil(ImportedFileError.unreadable("/x").errorDescription)
         XCTAssertNotNil(ImportedFileError.unparsable("/x").errorDescription)
-        XCTAssertNotNil(CredentialError.sourceUnavailable.errorDescription)
+        XCTAssertNotNil(CopilotCredentialError.sourceUnavailable.errorDescription)
     }
 
-    /// The open panel is pointed at the real home, which the sandbox hides from
-    /// `homeDirectoryForCurrentUser`. Unsandboxed the two agree.
+    /// The open panel is pointed at the real home.
     func testRealHomeIsAnAbsoluteUsersPath() {
         XCTAssertTrue(RealHome.url.path.hasPrefix("/"))
         XCTAssertFalse(RealHome.url.path.isEmpty)
     }
 }
 
-/// The security-scoped half of the bookmark, which is the part the App Store
-/// build depends on and the part no test could reach before `makeBookmark` and
-/// `beginAccess` existed. An unsandboxed test process is granted a
+/// The security-scoped half of the bookmark — written for the sandboxed App
+/// Store build (retired 2026-11-30) and still the path stored bookmarks take —
+/// which no test could reach before `makeBookmark` and `beginAccess` existed. An unsandboxed test process is granted a
 /// security-scoped bookmark for any file it can read, so the fallback and the
 /// revoked-grant arms are unreachable without forcing them.
 final class ImportedFileBookmarkScopeTests: XCTestCase {

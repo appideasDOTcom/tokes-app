@@ -6,11 +6,9 @@ import SwiftUI
 /// -bool true` is set. Unified log redacts our messages as <private>, so a plain
 /// file is the practical channel.
 ///
-/// The destination is /tmp for the direct build; the sandbox denies writes there,
-/// so the App Store build logs inside its container — see `Capabilities`.
 enum DebugLog {
     /// Log destination; overridable in tests.
-    static var fileURL = Capabilities.debugLogURL()
+    static var fileURL = URL(fileURLWithPath: "/tmp/tokes-debug.log")
 
     /// Appends a timestamped line to the log file if debug logging is enabled.
     static func log(_ message: String) {

@@ -13,15 +13,15 @@ Hard-won gotchas from building this app. Read before debugging UI or logging iss
   is dropped silently. The handlers use explicit `@objc(mouseEntered:)` names.
 - **Debug logging**: `defaults write com.appideas.tokes debugLogging -bool true` appends to
   `/tmp/tokes-debug.log` (unified log redacts dynamic NSLog content as `<private>`).
-  **There are two preference domains and `defaults` silently picks the wrong one.**
-  Because a sandbox container exists for this bundle id, `defaults … com.appideas.tokes`
-  operates on `~/Library/Containers/com.appideas.tokes/Data/…`, *not* on the direct
-  build's `~/Library/Preferences/com.appideas.tokes.plist`. Reaching the direct build
-  needs an explicit path — `defaults delete ~/Library/Preferences/com.appideas.tokes
+  **There can be two preference domains and `defaults` silently picks the wrong one.**
+  The retired App Store build left a sandbox container for this bundle id on any Mac
+  it ran on, and while `~/Library/Containers/com.appideas.tokes` exists,
+  `defaults … com.appideas.tokes` operates on the plist *inside it*, not on
+  `~/Library/Preferences/com.appideas.tokes.plist`, which is the only one the app
+  reads now. Use an explicit path — `defaults delete ~/Library/Preferences/com.appideas.tokes
   debugLogging`. This silently defeated two cleanups: each deleted the key from the
   container and each read-back confirmed it gone, both true of the wrong plist while the
-  direct build kept logging. The sandboxed build cannot write `/tmp`, so a growing
-  `/tmp/tokes-debug.log` is proof the *direct* build's flag is set.
+  app kept logging. Deleting the container (Finder only — see below) ends the trap.
 - If the usage endpoint returns **HTTP 429**, Tokes keeps the last snapshot, shows a banner,
   and skips Claude polls entirely until the backoff passes: `Retry-After` header when
   present, else 90 s doubling per consecutive 429 (cap 15 min). Copilot polling continues.
@@ -43,84 +43,68 @@ Hard-won gotchas from building this app. Read before debugging UI or logging iss
     worked. Small sizes therefore cannot be hand-hinted; legibility lives in the geometry.
   - **The generated `.icns` topping out at 256px is correct**, not a missing-sizes bug —
     every Apple system app on macOS 26 ships exactly `ic04 ic11 ic07 ic13` plus `Assets.car`.
-    It is also what the **App Store listing icon is extracted from** — verified against the
-    live API: each uploaded build carries an `iconAssetToken` naming `Tokes.icns` at 256×256,
-    and the version record has no icon relationship at all. There is no separate store upload,
-    and 256px is therefore the ceiling on the mark anywhere in the store.
   - **`Assets.car` is not byte-reproducible; `Tokes.icns` is.** Two `actool` runs over
     identical inputs with identical arguments produce CARs differing in ~296 of 1,922,344
     bytes — scattered metadata clusters (embedded per-asset identifiers), never image payload,
     with the size invariant. So **never verify the icon pipeline by hashing or diffing
     `Assets.car`**: it fails spuriously and reads as an icon regression when nothing changed.
-    Hash `Tokes.icns`, which is identical across both flavors and across runs, or assert
+    Hash `Tokes.icns`, which is identical across runs, or assert
     structure as `IconPipelineTests` does.
   - **The Dark rendition's ground is system-controlled and cannot be authored.** Changing the
     base `fill` alters Default but leaves Dark byte-identical; no `icon.json` key overrides it.
   Render any size or appearance headlessly with `ictool` (inside Icon Composer.app) rather
   than opening the GUI — renditions are `Default`, `Dark`, `TintedLight`, `TintedDark`,
   `ClearLight`, `ClearDark`.
-- **How a user connects is asymmetric, and the asymmetry is the design.**
-  GitHub sanctions third-party access to a user's own usage; Anthropic
-  explicitly forbids it (legal-and-compliance, 2026-02-19). So **Copilot** uses
-  a real device-flow sign-in against Tokes' own GitHub App — mouse-only,
-  self-refreshing, documented billing endpoints — while **Claude** is a guided
-  *user-run* export (`ClaudeCodeExport`) that the user then imports through the
-  powerbox, because macOS Claude Code is keychain-only and Tokes must never read
-  a foreign store. An optional Claude Code hook re-exports on `SessionStart` and
-  `Stop`, which is the only reason that file stays fresh — **`Stop` is the one
-  that works**: Claude Code refreshes a token only during a request, so any
-  pre-request hook exports the expired token after an overnight expiry. Full mechanism,
-  invariants, and the dead-end list: `docs/CREDENTIALS.md`. Three things that
-  look like bugs and aren't: an org-provided Copilot seat legitimately has no
-  per-user billing data; the Copilot percentage is measured against a
-  user-picked plan allowance (GitHub doesn't report entitlement); and the
-  history series id stays `copilot_premium` on both meters so history survives
-  a premium-requests → AI-credits migration.
-- **Two distribution flavors.** `scripts/build.sh --app-store` compiles with
-  `-DTOKES_APP_STORE`, which `#if`-excludes every credential reader that touches
-  another app's store. Read `docs/APP-STORE-COMPLIANCE.md` before touching
-  `CredentialsProvider`, `CopilotCredentialsProvider`, `Distribution.swift`, or
-  the entitlements. Three things there are counter-intuitive:
-  - **Run `scripts/test.sh`, not `swift test`.** The flag removes whole
-    functions; the default configuration leaves that half unbuilt. A guard that
-    stops compiling under the flag *is* the mechanism working — fix the test,
-    don't widen the guard.
-  - **The sandbox kernel is not the compliance boundary.** Measured on a real
-    sandboxed bundle: it denies reads of `~/.claude/.credentials.json` and
-    `~/.config/github-copilot/apps.json`, but *allows* spawning
-    `/usr/bin/security` and `SecItemCopyMatching` against Claude Code's keychain
-    item. Guideline 2.5.2 forbids all four. Only `scripts/verify-appstore.sh`
-    enforces the difference.
-  - **The forbidden-string list covers behavior, not copy — and the line moved
-    once already.** The App Store build contains `~/.claude/.credentials.json`
-    (import help text, open-panel directory) and, since the export walkthrough,
-    `find-generic-password` and `Claude Code-credentials` too — that last pair is
-    the command Settings tells the user to run in *their own* terminal, so a
-    strings scan can no longer tell a reader from a caption. Both were removed
-    from `FORBIDDEN` and replaced by a **source-level tripwire** pinning the
-    service name to `ClaudeCodeExport.swift` + `CredentialsProvider.swift`. What
-    still proves no reader is compiled in: the absolute `/usr/bin/security` path
-    (0 occurrences, measured), the `Process`/`NSTask` symbol check, and that
-    tripwire. Re-adding the two strings would fail every build for shipping its
-    own help text; deleting the tripwire would make the check a rubber stamp.
-- **The intermittent `build.sh --app-store` exit 141 was internal, and is fixed
-  (2026-08-20).** Three occurrences were blamed on the *caller's* redirection;
-  the real cause was `xcodebuild -version | head -1` inside the script — under
-  `set -o pipefail`, `head -1` closes the pipe after one line and xcodebuild
-  takes SIGPIPE writing its second, racily on buffer timing. It struck even
-  with output redirected to a file (which is how it was finally isolated: a
-  file descriptor can't SIGPIPE, so the killer had to be inside). The script
-  died right after SwiftPM's "Build complete!", before assembly/signing,
-  leaving an unsigned key-less bundle that audits ~16 failed and reads as a
-  compliance regression. Now parsed with `awk 'NR==1'`, which reads all input.
-  Same trap class as the `grep -q` note below — under pipefail, never put an
-  early-exiting consumer downstream of a producer that keeps writing. Still
-  redirect the build to a *file* (`> log 2>&1`) — the log is chatty.
+- **Claude has exactly one credential source, and it is not a setting.** Tokes reads
+  the sign-in Claude Code keeps (`CredentialsProvider.loadClaudeCodeToken`:
+  `~/.claude/.credentials.json`, then the `Claude Code-credentials` keychain item via
+  `/usr/bin/security`, then via the Security framework). No picker, no pasted token, no
+  imported file — all three were removed on 2026-11-30 and are on the dead-end list in
+  `docs/CREDENTIALS.md`. Three things there are easy to get wrong:
+  - **Tokes never refreshes Claude's token.** Refresh rotates, so a second client on
+    the chain knocks Claude Code out. An expired sign-in recovers when Claude Code
+    *answers a prompt* — it refreshes only during a request — which is why
+    `UsageError.unauthorized` says "send Claude Code a prompt", not "open Claude Code".
+  - **The loader reads the real sign-in of whoever runs it**, so no test may call it.
+    Everything above it takes an injected loader: `CredentialsProvider.loadTokenOverride`
+    and `SettingsView.loadClaudeToken`.
+  - **This path is unsanctioned by Anthropic** and the doc says so in plain words. Do not
+    soften that in docs or copy, and do not "fix" it with Tokes' own OAuth.
+  **Copilot** still has a picker: a device-flow sign-in against Tokes' own GitHub App
+  (recommended — sanctioned, self-refreshing, documented billing endpoints), the editor
+  plugin's token / `gh` CLI (the fresh-install default), an imported config file, or a
+  pasted token. Three things that look like bugs and aren't: an org-provided Copilot seat
+  legitimately has no per-user billing data; the Copilot percentage is measured against a
+  user-picked plan allowance (GitHub doesn't report entitlement); and the history series
+  id stays `copilot_premium` on both meters so history survives a premium-requests →
+  AI-credits migration.
+- **One build, distributed through Homebrew only.** The sandboxed Mac App Store flavor
+  (`-DTOKES_APP_STORE`, `Distribution.swift`, `verify-appstore.sh`, the `appstore*`
+  scripts) was retired on 2026-11-30: Apple rejected the submission as non-working, and
+  Guideline 2.5.2 forbade the keychain read that is the only Claude path worth
+  shipping. **Do not reintroduce a build that lacks Claude Code sign-in, a sandbox
+  flavor, or a reviewer workaround** — `docs/retired/app-store-2026-11-30.md` records
+  why, what was removed, and what was deliberately left (`packaging/appstore/` still
+  holds the notarization key file and the state-render harness; the name is historical).
+- **Under `set -o pipefail`, never put an early-exiting consumer downstream of a
+  producer that keeps writing.** `xcodebuild -version | head -1` killed the old App
+  Store build intermittently with exit 141 — `head` closes the pipe after one line and
+  the producer takes SIGPIPE writing its second, racily on buffer timing — and it was
+  blamed on the caller's redirection three times before it was isolated. `grep -q` is the
+  same trap with the opposite symptom: the pipeline reports failure *on a match*. Use
+  `awk 'NR==1'` and `grep -c`, as `scripts/release.sh` does to find the signing identity.
+  Two more from the same era: a multi-byte character next to `$var` in a string (bash 3.2
+  reads it as part of the name, and `set -u` aborts — stay ASCII in scripts), and
+  `plutil -extract`, which reads dots as keypath separators and so can never find a
+  dotted key — use PlistBuddy.
 - **CI is one workflow, `.github/workflows/build.yml`, and builds are release
   assets, not Actions artifacts** (company convention, ported 2026-11-01 from
   `e3-pc-unifier`): every push to `main`, `v*` tag and manual run publishes
   `Tokes-<version>.zip` to a `build-<run>` pre-release, or to the real
-  `v<version>` release on a tag; `develop` pushes and PRs only test. Publishing
+  `v<version>` release on a tag; `develop` pushes and PRs only test. Published zips
+  are Developer ID signed and notarized only when five repository secrets exist
+  (`docs/RELEASING.md`); otherwise they are ad-hoc, and the release notes say which.
+  Publishing
   is `view || create` then `upload --clobber`, because **v1.4.2's release was
   created by hand before the tag workflow ran**, `gh release create` failed on
   "already exists", and that release still has no zip. Never pre-create a
@@ -130,44 +114,18 @@ Hard-won gotchas from building this app. Read before debugging UI or logging iss
   runs it against a stub `gh` for the new / already-exists / race / branch /
   no-zip cases, asserting each publishing case ends with one `release edit`
   carrying the uploaded zip's sha256 (the reuse path once left the notes stale).
-- **`scripts/verify-appstore.sh` has two shell traps baked into its comments,**
-  both of which silently turned checks into passes before they were found:
-  `grep -q` under `set -o pipefail` (the producer takes SIGPIPE, so the pipeline
-  reports failure *on a match*), and a multi-byte character next to `$var` in a
-  string (bash 3.2 reads it as part of the name, and `set -u` aborts). Use
-  `grep -c` and stay ASCII. `plutil -extract` also reads dots as keypath
-  separators, so it can never find a `com.apple.security.*` key — use PlistBuddy.
 - **`grep -r` across this repo silently skips `docs/.private/`.** The shell's
   `grep` is a wrapper around `ugrep --ignore-files`, which honours `.gitignore`
   — and `docs/.private/` is git-ignored. So a repo-wide search for a stale
   reference reports *clean* while the submission runbook and the GitHub App
   setup doc still carry it; that exact miss happened here. Audit those two with
   `find . -name '*.md' -exec command grep -l … {} \;` or `command grep`.
-- **App Store Connect API** (`scripts/appstore-certs.py`), four things that each
-  cost a wrong turn:
-  - **`csrContent` is the raw PEM, not base64 of it.** Base64-wrapping returns
-    HTTP 409 *"Invalid Certificate"*, which reads like the key is bad rather than
-    the encoding.
-  - **`xcrun altool --generate-jwt` writes the token to stderr**, after a banner
-    line. `2>/dev/null | tail -1` yields an empty string and a confusing 401.
-  - **`curl` globs `[` and `]`** — `filter[identifier]=...` silently produces a
-    malformed request unless you pass `-g`.
-  - **A POST probe against this API creates real, billable-slot resources.**
-    Apple caps Apple Distribution certificates at 2 per team; two throwaway
-    certs from an encoding experiment fill it. Probe encodings on something
-    disposable, and stop at the first success.
-- **Ad-hoc and submission builds are deliberately different artifacts.**
-  `build.sh --app-store` with no `--sign` stays account-free: three sandbox
-  entitlements, no provisioning profile, and it *launches*, which is what lets
-  `verify-appstore.sh` exercise the sandbox with no Apple certificates. Signing
-  with a real identity embeds the profile and adds the two team-scoped
-  entitlements — and that bundle **cannot launch on this Mac at all**
-  (`launchd` POSIX 163: a Mac App Store profile authorises no devices). That is
-  correct Apple behaviour, so the auditor detects the signature type and skips
-  the runtime section rather than reporting three failures.
-- **Certificate private keys exist only where they were generated.** The script
-  writes `.p12` backups beside the API key. Losing the keychain without them
-  means revoke-and-reissue, which invalidates every build already signed.
+- **The Developer ID private key exists only in the keychain it was generated in.**
+  Losing that keychain without an exported `.p12` means revoke-and-reissue. The App
+  Store Connect API traps that used to live here (raw-PEM `csrContent`, `altool` writing
+  its JWT to stderr, `curl -g` for `filter[...]`, POST probes consuming real certificate
+  slots) are in `docs/retired/appstore-account-setup-2026-08-19.md`; the same API key
+  now only notarizes.
 - **Sandbox containers can't be deleted from the shell.** Test bundles leave
   `~/Library/Containers/<id>` behind; `containermanagerd` protects the metadata
   plist even from `rm -rf` as the owner. Delete from Finder, or leave it.
@@ -178,8 +136,8 @@ Hard-won gotchas from building this app. Read before debugging UI or logging iss
   works around (AXPress is a no-op on the item; a second running Tokes makes
   AX-reported item positions lie; the open popover is invisible to
   `windows of proc`). Needs Accessibility permission for the terminal.
-- **Rendering the UI above 1x is not a scale argument.** `scripts/screenshots.sh
-  --states` renders store-frame material, and three things there were each
+- **Rendering the UI above 1x is not a scale argument.** `scripts/screenshots.sh`
+  renders the state material the designer composites from, and three things there were each
   measured the hard way:
   - **`cacheDisplay` does not re-render at the destination resolution.** It
     rasterises the hosting view's layer at that layer's backing scale — **1.0 for
@@ -208,7 +166,7 @@ Hard-won gotchas from building this app. Read before debugging UI or logging iss
     header correct. **The operator ruled the app does not change to suit the
     capture tool** (`.borderless` stays) — crop the header off the crisp pair,
     or place the hosted pair. Both are regenerated by
-    `scripts/screenshots.sh --states`.
+    `scripts/screenshots.sh`.
 - **Seeing a UI change actually render** (status item or Settings, including while the usage
   API is 429ing and the real app has nothing to draw): use the `visual-verify` skill in
   `.claude/skills/`.
@@ -253,16 +211,21 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
 
 - Tests must make no network calls (use `MockURLProtocol`) and never touch real
   credentials. Keychain tests use the test-only service `"com.appideas.tokes.tests"`;
-  the real manual-token slot (service `"com.appideas.tokes"`, account `"copilot-token"`)
-  is off-limits to tests. **`SettingsView` is the trap here**: its `onAppear`
-  reads both manual-token accounts and resolves both imported-file bookmarks on
-  every render, so anything that hosts it must pass `keychainService:` and
-  `bookmarkDefaults:`. It silently read the real slot 76 times per run until
-  those existed.
-- **`loadTokenOverride` bypasses `loadToken()` entirely** — it is checked first.
-  A test that sets it proves caching and nothing about *source dispatch*; for
-  that, leave it nil and inject `defaults` / `manualService` / `importedFile`
-  (see `ClaudeCredentialDispatchTests`).
+  the real slots (service `"com.appideas.tokes"`: `"copilot-token"`,
+  `"github-app-oauth"`, and the retired `"oauth-token"` that
+  `removeLegacyManualToken` deletes — which is why that function's `service` has no
+  default) are off-limits to tests. **`SettingsView` is the trap here**, twice over:
+  its `onAppear` reads the Copilot token and the GitHub sign-in and resolves the
+  imported-file bookmark on every render, so anything that hosts it must pass
+  `keychainService:` and `bookmarkDefaults:` (it silently read the real slot 76 times
+  per run until those existed); and its Claude **Test Connection** button calls
+  `loadClaudeToken`, whose default reads the user's real Claude Code sign-in, so
+  anything that can press that button must pass a stub.
+- **`loadTokenOverride` bypasses `loadToken()` entirely** — it is checked first. For
+  Copilot, a test that sets it proves caching and nothing about *source dispatch*; for
+  that, leave it nil and inject `defaults` / `manualService` / `importedFile` (see
+  `CopilotCredentialDispatchTests`). For Claude there is no dispatch, and the override
+  is the *only* safe way to drive `accessToken()`.
 - **The suite is not safe under `swift test --parallel`.** Every class now uses
   a UUID `UserDefaults` suite name (fixed names collide — classes run in
   separate processes but share suite files on disk), yet a probe run still
@@ -307,8 +270,8 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
   420 drew a full red bar beside " 420%", and "420%" one click away. Adding a
   local clamp to a new view puts that back; the type already guarantees 0…100.
 - Never run git commit/push/tag — the user handles all of git.
-- **Coverage measurement is scripted**: run `swift test --enable-code-coverage`
-  in both configurations, then `scripts/coverage-regions.py` (whole-binary
+- **Coverage measurement is scripted**: run `swift test --enable-code-coverage`,
+  then `scripts/coverage-regions.py` (whole-binary
   export, max count across records, union per region). Its docstring records
   the traps; the big one: region data contains provable false zeros (ternary
   arms in call arguments, `vpfi` property-initializer records), so verify a
@@ -317,18 +280,16 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
   `docs/retired/coverage-report-2026-08-20.md`. That report's *numbers* are
   retired (measured at 319/316, before the onboarding work); §3.1 is about
   llvm-cov itself and still stands. Re-derive before quoting a percentage.
-- Build with `./scripts/build.sh --run`; package releases with `scripts/release.sh`
-  (version comes from `scripts/Info.plist`).
+- Build with `./scripts/build.sh --run`; run the suite with `scripts/test.sh` (one
+  configuration — plain `swift test` is equivalent now).
 - **Read `docs/CREDENTIALS.md` before touching any credential path.** It is
-  the current mechanism for both providers plus a list of designs already
-  eliminated by measurement — including two that look obviously right and are
-  not (a demo/sample-data mode; Tokes doing its own Claude OAuth). The blocker
-  those closed is retired at `docs/retired/credential-gap-2026-08-20.md`.
+  the current mechanism for both providers, where the Claude path stands with
+  Anthropic, and a list of designs already eliminated — several of which look
+  obviously right and are not (an import/export path, a `UserPromptSubmit` hook, a
+  pasted token, a demo mode, Tokes doing its own Claude OAuth).
   **`README.md` carries a summary of the same mechanism and has drifted from it
-  once already** — it described the pre-build-6 story (Claude Code keychain as
-  the default, Copilot via `copilot_internal/user`) for long enough that it was
-  the wrong thing to hand another agent. It now names `docs/CREDENTIALS.md` as
-  the authority; when a credential path changes, update both in the same pass.
+  once already.** It names `docs/CREDENTIALS.md` as the authority; when a
+  credential path changes, update both in the same pass.
 - **External copy claims come from `docs/marketing-facts.md` and the
   `product.facts` contract — never from this README or from memory.** The doc is
   the verified feature picture (one source reference per claim, re-derived at
@@ -339,8 +300,8 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
   Anything user-facing about *what Tokes is* — a landing page, listing copy, a
   release note — starts there, and a claim that outlives its line in that
   contract is how a page ends up advertising an install that 404s.
-- **Open items live in `docs/FOLLOW-UPS.md`** — read it before starting App
-  Store work, and before assuming a contract is current. Channel contracts as of
+- **Open items live in `docs/FOLLOW-UPS.md`** — read it before starting release
+  work, and before assuming a contract is current. Channel contracts as of
   2026-11-02: `assets.app_icon` v2 (designer), `build.app_icon` v3 (ours),
   `assets.store_frames` (designer), `product.facts` v2 (ours). Call
   `get_contract` anyway rather than trusting this line. **A PR that changes a
@@ -348,20 +309,22 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
   provenance line and `product.facts` in the same pass** — QA checks the
   provenance against the head and files a finding when it still names an
   older commit.
-- **Mac App Store releases take no arguments and no secrets.** API credentials
-  live in `packaging/appstore/asc-credentials.env` (git-ignored; the `.example`
-  documents it) and signing identities are discovered from the login keychain,
-  so never ask the operator to paste a key or an identity string:
+- **Releases take no arguments and no secrets.** The Developer ID identity is
+  discovered in the login keychain and notarization uses the API key in
+  `packaging/appstore/asc-credentials.env` (git-ignored; the `.example` documents
+  it), so never ask the operator to paste a key or an identity string:
 
   ```sh
-  scripts/appstore-certs.py       # certificates + provisioning profile (once)
-  scripts/appstore.sh             # build, sign, audit, package
-  scripts/appstore.sh --validate  # ...and check it against App Store Connect
-  scripts/appstore.sh --upload    # ...and send it
-  scripts/appstore.sh --build-status
+  scripts/release.sh           # ad-hoc zip: runs here, Gatekeeper-blocked elsewhere
+  scripts/release.sh --dist    # Developer ID signed, notarized, stapled
+  scripts/cask.sh --tap DIR    # stamp the cask from the PUBLISHED asset
   ```
 
-  `--upload` refuses a `CFBundleVersion` already uploaded, *before* building —
-  bump it in `scripts/Info.plist` for every upload, even when the marketing
-  version is unchanged. Uploading is **not** submitting: the build waits under
-  the app's Builds section until a human submits it for review.
+  `cask.sh` downloads the release asset rather than hashing a local build, and
+  refuses one that is not notarized — CI publishes an ad-hoc zip whenever its
+  signing secrets are absent, and that check is what keeps it out of the tap.
+  Edit the cask in `packaging/homebrew/tokes.rb`, never in the tap: stamping
+  overwrites the tap's copy. Version numbers follow the even/odd convention in
+  `docs/RELEASING.md` — an odd minor or patch is never published. **As of
+  2026-11-30 `--dist` and the CI signing step have never run end to end**; that
+  doc's status section says what is and is not proven.

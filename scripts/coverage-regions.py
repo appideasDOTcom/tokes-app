@@ -3,10 +3,9 @@
 
 Usage:
     swift test --enable-code-coverage
-    swift test --scratch-path .build-appstore-test -Xswiftc -DTOKES_APP_STORE --enable-code-coverage
     scripts/coverage-regions.py
 
-Prints per-file region coverage for both configurations, the union, the
+Prints per-file region coverage, the
 exclusion row the reports quote, and every union-uncovered region resolved to
 file:line:col with its source line.
 
@@ -34,9 +33,10 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCES = os.path.join(ROOT, "Sources") + os.sep
+# One configuration since the App Store flavor was retired (2026-11-30). Kept
+# as a dict so the union/per-config reporting below needs no restructuring.
 CONFIGS = {
     "direct": ".build",
-    "appstore": ".build-appstore-test",
 }
 BINARY = "debug/TokesPackageTests.xctest/Contents/MacOS/TokesPackageTests"
 PROFDATA = "debug/codecov/default.profdata"
