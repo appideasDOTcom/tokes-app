@@ -25,8 +25,8 @@ that commit; nothing else was re-read. The one claim a consumer must change: §8
 used to say "there is no in-app updater — don't promise automatic updates".
 From 1.6.1 there is one; read §8 for exactly what may be promised.
 
-**Updated on 2026-11-30 for 1.6.2 (`CFBundleVersion` **10**), the working tree
-on top of `2c08d6f` that becomes the `v1.6.2` tag.** Only §5's popover line was
+**Updated on 2026-11-30 against commit `c0faa79` — the `v1.6.2` tag
+(marketing version **1.6.2**, `CFBundleVersion` **10**).** Only §5's popover line was
 re-derived: opening the popover no longer polls. Nothing else was re-read.
 
 **Do not source claims from `README.md`.** It is a summary, with no source

@@ -22,8 +22,8 @@ exception to the even/odd rule; a small maintenance release follows as 1.6.2.
 Suite green at **433** (347 at 1.6.0); a mutation pass over the updater's
 checks left no survivor (51 of 51 turned a test red).
 
-**1.6.2 / `CFBundleVersion` 10 is the maintenance release, prepared
-2026-11-30, not yet tagged:** opening the popover (hover or click) no longer
+**1.6.2 / `CFBundleVersion` 10 is released (2026-11-30, tag `v1.6.2` at
+`c0faa79`), the maintenance release:** opening the popover (hover or click) no longer
 polls; only the refresh button and *Refresh Now* poll off schedule. Its other
 job is the first real-world run of the in-app updater (1.6.1 -> 1.6.2, below).
 Suite green at **432** (three `refreshIfStale` tests deleted with it, two

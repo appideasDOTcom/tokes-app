@@ -128,6 +128,23 @@ Then tell the operator, briefly: the release URL, that the cask is stamped,
 and that **the one remaining step is theirs — commit and push the tap**
 (`Casks/tokes.rb`).
 
+**Also tell them how their own installed copy will meet the release.** Read
+`defaults read ~/Library/Preferences/com.appideas.tokes lastUpdateCheckAttempt`
+against `date +%s`: if their running Tokes last checked *before* `publish.sh`
+created the release (on 1.6.2 it had, 27 minutes before), its schedule (launch,
+daily, never twice within an hour) will not find the update for up to a day.
+Say "Settings -> Updates -> Check for Updates", not "it will appear". Their
+copy updating itself is the one real-world updater test no script can run
+(Homebrew-installed, quarantined, in `/Applications`; `docs/FOLLOW-UPS.md`).
+Don't delete those keys afterwards — they are the installed copy's.
+
+The paperwork below is part of the release, not a follow-up: on 1.6.2 it was
+`product.facts` -> v4 (`current_release`, a `v<N>_changes_for_consumers` list
+when behaviour changed), one message to `appideas-designer`, the provenance
+line in `docs/marketing-facts.md` moved from "working tree" to the tag's
+commit, the FOLLOW-UPS status line moved from "not yet tagged" to released,
+and the channel cursor memory updated to the id `send_message` returned.
+
 After they say the tap is pushed, confirm what GitHub is serving — this is the
 check that works on any Mac:
 

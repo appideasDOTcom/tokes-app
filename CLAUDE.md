@@ -150,8 +150,15 @@ Hard-won gotchas from building this app. Read before debugging UI or logging iss
     seconds — a second menu bar item, one real usage poll — so don't loop it
     while the usage API is 429ing. `--manual` opens a real 0.0.1-stamped app to
     click through. A real Tokes launched for a test **writes
-    `lastUpdateCheck` / `lastUpdateCheckAttempt` into the real preferences**;
-    delete them afterwards by explicit path (the two-domains trap above).
+    `lastUpdateCheck` / `lastUpdateCheckAttempt` into the real preferences**
+    — *if* it checks, and it skips the check when the real keys say one ran
+    within the hour. **Your installed Tokes owns those same two keys**, so
+    compare them with the run's start (`defaults read
+    ~/Library/Preferences/com.appideas.tokes lastUpdateCheckAttempt` vs
+    `date +%s`) before deleting: older than the run means the installed copy
+    wrote them, and they stay. Only delete values the test wrote, by explicit
+    path (the two-domains trap above). On 1.6.2's run they predated it by 27
+    minutes and were left alone.
   - **`WORK=$(cd "$(mktemp -d …)" && pwd -P)` is a repo-deleting bug in
     waiting.** If `mktemp` fails, `cd ""` stays put, `WORK` becomes the
     checkout, and a cleanup trap's `rm -rf "$WORK"` removes it. Take the
@@ -333,9 +340,14 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
   `PopoverOnboardingTests`).
 - **`StatusItemControllerLiveTests` creates a real `NSStatusItem`** (a brief
   menu-bar flicker; no focus is taken) and removes it in `tearDown`; it skips
-  itself where no window server hands out a button. The popover, app
-  activation, `openSettings`, and the click monitors stay untested by design —
-  each would raise a window or steal focus from a parallel session.
+  itself where no window server hands out a button. **The popover's open path
+  is drivable**: set `controller.presentPopover` to a stub and call
+  `mouseEntered(with:)` — everything `showPopover` does runs except putting a
+  window on screen (that is how "opening never polls" is pinned), and
+  `controller.popover`'s hosted `PopoverView` closures can be called directly.
+  Really showing the popover, app activation (so the click path,
+  `statusButtonClicked`), `openSettings`, and the click monitors stay untested
+  by design — each would raise a window or steal focus from a parallel session.
 - **`Retry-After` is clamped to 30…900 s** (`UsagePoller.backoffDelay`). Both
   ends are reachable from a server answer alone: `0` or a past HTTP-date left no
   backoff at all and put Tokes straight back on a 429ing endpoint, and `1e9`
