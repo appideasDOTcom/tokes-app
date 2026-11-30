@@ -84,7 +84,10 @@ Hard-won gotchas from building this app. Read before debugging UI or logging iss
   id stays `copilot_premium` on both meters so history survives a premium-requests →
   AI-credits migration.
 - **Tokes updates itself (1.6.1+), with its own ~400 lines — no Sparkle, no
-  appcast, no extra key.** `UpdateChecker.swift` (GitHub `releases/latest`,
+  appcast, no extra key.** The operator chose this over Sparkle on 2026-11-30
+  (offered both): no third-party binary in the bundle, no EdDSA key that
+  lives on one Mac, no appcast to host, and everything testable. Don't
+  propose Sparkle as a cleanup. `UpdateChecker.swift` (GitHub `releases/latest`,
   anonymous), `UpdateInstaller.swift` (download, verify, swap, relaunch),
   `UpdateModel.swift` (state machine + the launch-and-daily schedule),
   `Views/UpdateSection.swift`. `docs/RELEASING.md` § *In-app updates* is the
@@ -111,6 +114,22 @@ Hard-won gotchas from building this app. Read before debugging UI or logging iss
     which stubs both. A default-constructed `UpdateModel()` is otherwise inert
     — views take one as a default argument — and makes no request until
     something is pressed or `startAutomaticChecks()` is called.
+  - **Installer tests build their fixtures on the spot** (`UpdateFixtures` in
+    `UpdateInstallerTests.swift`): a bundle around a copy of `/usr/bin/true`,
+    ad-hoc signed with `codesign`, zipped with `ditto` as `release.sh` does.
+    No binary fixture is checked in and no real identity is used. An ad-hoc
+    bundle can never satisfy the release requirement — that is the negative
+    case — so the positive path injects `UpdateFixtures.fixtureRequirement`;
+    the real requirement's positive case is `e2e-update.sh`'s job.
+  - **`build/Tokes.app` is whatever was built last, and after a release that
+    is the notarized Developer ID build**, not an ad-hoc one. Checking "does
+    an ad-hoc build fail the release requirement?" against it returned
+    *passes* and nearly became a wrong conclusion. Rebuild with
+    `scripts/build.sh`, or look at `codesign -dv`, before reasoning from it.
+  - **The mutation set for all of this is committed**:
+    `scripts/mutation-pass.py updater` (51 mutations, all red on 2026-11-30;
+    `--check` takes seconds and says which ones an edit made stale). The
+    `red-verify` skill is the how and the why.
   - **Pure `static` helpers on the `@MainActor` model must be `nonisolated`**,
     or a plain (non-main-actor) `XCTestCase` cannot call them.
   - **New source files go directly in `Sources/Tokes/` or
@@ -195,7 +214,13 @@ Hard-won gotchas from building this app. Read before debugging UI or logging iss
 - **`scripts/e2e-smoke.sh` is the end-to-end smoke**: real status item, real
   CGEvent clicks, popover verified by AX hit-testing *under* the item. It
   steals focus and moves the mouse — run it deliberately before a release,
-  never from `swift test` or CI. Its header records the macOS 26 traps it
+  never from `swift test` or CI. **An agent's shell usually cannot run it at
+  all**: `AXIsProcessTrusted()` was false from the Claude Code session on
+  2026-11-30, so nothing an agent launches can click a button or post a
+  CGEvent. Check that first (three lines of Swift) rather than discovering it
+  mid-run; when it is false, the options are a harness that drives the model
+  directly (`e2e-update.sh` was built that way for this reason), ViewInspector
+  for the button wiring, or asking the operator to click. Its header records the macOS 26 traps it
   works around (AXPress is a no-op on the item; a second running Tokes makes
   AX-reported item positions lie; the open popover is invisible to
   `windows of proc`). Needs Accessibility permission for the terminal.
@@ -333,6 +358,9 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
   420 drew a full red bar beside " 420%", and "420%" one click away. Adding a
   local clamp to a new view puts that back; the type already guarantees 0…100.
 - Never run git commit/push/tag — the user handles all of git.
+- **After writing tests for anything a silent regression would hurt, run a
+  mutation pass** (`red-verify` skill, `scripts/mutation-pass.py`). QA runs
+  one on every PR; a check no test notices breaking is a finding either way.
 - **Coverage measurement is scripted**: run `swift test --enable-code-coverage`,
   then `scripts/coverage-regions.py` (whole-binary
   export, max count across records, union per region). Its docstring records

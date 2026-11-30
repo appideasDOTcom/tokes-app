@@ -115,6 +115,15 @@ When it succeeds, verify rather than trust the exit code:
   in the menu bar. If it fails, say so before anything else — installed copies
   are being offered a release they cannot install.
 
+  Run it once, after `publish.sh` has returned. It re-asks GitHub through the
+  one-minute window in which an anonymous client can still be told the
+  previous release is latest (that cached answer failed the first 1.6.1 run
+  although the update had worked), so a pass can take up to ~90 s longer than
+  usual; a real mismatch still fails.
+- If the release changed anything the updater code touches, the mutation set
+  should still be current: `scripts/mutation-pass.py updater --check`
+  (seconds; the `red-verify` skill explains the rest).
+
 Then tell the operator, briefly: the release URL, that the cask is stamped,
 and that **the one remaining step is theirs — commit and push the tap**
 (`Casks/tokes.rb`).
@@ -127,7 +136,25 @@ gh api repos/appideasDOTcom/homebrew-tap/contents/Casks/tokes.rb --jq .content \
   | base64 --decode | grep -E '^  (version|sha256)'
 ```
 
-and compare it with the asset digest above. **Do not reach for `brew fetch` or
+and compare it with the asset digest above.
+
+**"Is it immediate?" - on GitHub, yes; on the operator's Mac, not until
+Homebrew refreshes its copy of the tap.** Right after the 1.6.1 tap push the
+contents API served 1.6.1 while `$(brew --repository appideasDOTcom/tap)`
+still held 1.6.0, and `brew upgrade` refreshes taps only on its own schedule.
+The command to give is therefore:
+
+```sh
+brew update && brew upgrade --cask appideasDOTcom/tap/tokes
+```
+
+That applies while the installed cask predates `auto_updates` (1.6.0). A copy
+installed from the 1.6.1 cask or later is skipped by `brew upgrade` unless
+`--greedy` is given - it is expected to update from Settings instead, and
+saying "run brew upgrade" to someone on 1.6.1+ will look like nothing
+happened.
+
+**Do not reach for `brew fetch` or
 `brew info` as the check**: on Homebrew 7 they refuse a cask from a tap the
 machine has not trusted ("Refusing to load cask … from untrusted tap"), which
 reads like a broken cask and is not one. Only `install` / `reinstall` /
