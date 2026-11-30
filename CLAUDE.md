@@ -139,6 +139,12 @@ Hard-won gotchas from building this app. Read before debugging UI or logging iss
     directory in one step, check it, canonicalise in a second, and have the
     trap refuse any path that does not look like what `mktemp` made — as
     `e2e-update.sh` does.
+  - **GitHub serves an anonymous client a cached "latest release" for up to a
+    minute after a publish.** The app sets `reloadIgnoringLocalCacheData` and
+    saw 1.6.1 at once; `e2e-update.sh`'s own `curl` was told 1.6.0 and failed
+    a run in which the update had worked. The script now re-asks through the
+    window. If a post-publish check disagrees with the app about what is
+    latest, suspect this before suspecting the updater.
   - GitHub's anonymous API allows 60 requests an hour per IP. The schedule
     (once per launch, daily, never twice within an hour) is nowhere near it; a
     403 with `x-ratelimit-remaining: 0` or a 429 reads as "try again later",
@@ -405,7 +411,6 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
   overwrites the tap's copy. Version numbers follow the even/odd convention in
   `docs/RELEASING.md` — an odd minor or patch is never published, **with one
   decided exception: 1.6.1** (the first build with the updater; operator,
-  2026-11-30 — tag it, don't bump it). **`--dist`
-  ran clean on 2026-11-30 (1.6.0: `source=Notarized Developer ID`, and the notarized
-  app polled live Claude data). `publish.sh`'s create-the-release branch is new since
-  then and first runs for real on the next release.**
+  2026-11-30 — tag it, don't bump it). **The whole pipeline has now run for real twice on 2026-11-30: 1.6.0, and
+  1.6.1 — the first release `publish.sh` created by itself
+  (`gh release create --verify-tag`), which worked as written.**

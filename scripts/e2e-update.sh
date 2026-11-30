@@ -121,11 +121,14 @@ cp scripts/Info.plist "$APP/Contents/Info.plist"
 echo "ok: $APP"
 
 # What GitHub says is latest, asked independently of the app.
-LATEST_JSON=$(curl -fsSL -H 'Accept: application/vnd.github+json' \
-    "https://api.github.com/repos/$REPO/releases/latest") || fail "could not reach the GitHub API"
-LATEST=$(printf '%s\n' "$LATEST_JSON" | awk -F'"' '/"tag_name":/{print $4}' | awk 'NR==1' | sed 's/^v//')
+latest_release() {
+    curl -fsSL -H 'Accept: application/vnd.github+json' -H 'Cache-Control: no-cache' \
+        "https://api.github.com/repos/$REPO/releases/latest" \
+        | awk -F'"' '/"tag_name":/{print $4}' | awk 'NR==1' | sed 's/^v//'
+}
+LATEST=$(latest_release) || fail "could not reach the GitHub API"
 [[ -n "$LATEST" ]] || fail "could not read the latest release tag"
-echo "ok: latest published release is $LATEST"
+echo "ok: latest published release is $LATEST (as an anonymous client sees it right now)"
 
 # ------------------------------------------------- 1. already up to date --
 step "A copy newer than the latest release is told it is up to date"
@@ -157,6 +160,18 @@ sed 's/^/    /' "$WORK/update.log"
 # ------------------------------------------- 3. independent verification --
 step "Verifying what is now at $APP"
 INSTALLED=$(version_of "$APP")
+# GitHub lets an anonymous client cache "latest" for a minute, and the app
+# bypasses that cache where plain curl may not. Run straight after a publish
+# - which is exactly when the release procedure runs this - the app can see
+# the new release while this script is still told about the old one. That
+# once failed a run in which the update had worked. So ask again, through the
+# cache window, before calling a mismatch a failure.
+for _ in $(seq 1 9); do
+    [[ "$INSTALLED" == "$LATEST" ]] && break
+    echo "  installed $INSTALLED, but GitHub told this script latest is $LATEST; asking again in 10 s"
+    sleep 10
+    LATEST=$(latest_release || echo "$LATEST")
+done
 [[ "$INSTALLED" == "$LATEST" ]] || fail "the bundle is version $INSTALLED, expected $LATEST"
 echo "ok: version $INSTALLED (was 0.0.1)"
 [[ "$(id_of "$APP")" == "com.appideas.tokes" ]] || fail "the bundle id is $(id_of "$APP")"

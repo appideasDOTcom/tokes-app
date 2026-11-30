@@ -17,15 +17,13 @@ the Mac App Store build and the Claude import/export path: §1, §5 (Settings),
 never reads a foreign store", the three-entitlement sandbox, a Mac App Store
 badge — is now false and must come out of copy.**
 
-**Updated on 2026-11-30 for 1.6.1 (`CFBundleVersion` **9**) — the in-app
+**Updated on 2026-11-30 against commit `7a45af5` — the `v1.6.1` tag
+(marketing version **1.6.1**, `CFBundleVersion` **9**) — for the in-app
 updater.** §4 (popover, right-click menu, Settings), §7 (the host list and what
-is transmitted) and §8 (update mechanism) were re-derived from the source;
-nothing else was re-read. **PROVENANCE PENDING: these edits were made in the
-working tree on top of `8b200bb`, before the commit that carries them existed.
-Whoever tags 1.6.1 moves this line to that commit** (`FOLLOW-UPS.md`). The one
-claim a consumer must change: §8 used to say "there is no in-app updater —
-don't promise automatic updates". From 1.6.1 there is one; read §8 for exactly
-what may be promised.
+is transmitted) and §8 (update mechanism) were re-derived from the source at
+that commit; nothing else was re-read. The one claim a consumer must change: §8
+used to say "there is no in-app updater — don't promise automatic updates".
+From 1.6.1 there is one; read §8 for exactly what may be promised.
 
 **Do not source claims from `README.md`.** It is a summary, with no source
 reference per claim, and it has drifted from the mechanism once already (it
@@ -364,8 +362,10 @@ prematurely:
 3. **There is no Mac App Store listing and none is coming.** No store URL, no
    badge, no "Dev Tokes" title.
 
-   What *is* available right now: the Homebrew cask, the notarized zip on the
-   v1.6.0 GitHub release, and the public repo, buildable from source.
+   What *is* available right now: the Homebrew cask, the notarized zips on
+   the v1.6.0 and v1.6.1 GitHub releases (1.6.1 is the current one, published
+   2026-11-30, and the first with the in-app updater), and the public repo,
+   buildable from source.
 
 ## 9. Open source facts
 

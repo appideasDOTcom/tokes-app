@@ -28,16 +28,22 @@ anything about how a release is named or published.
 
 ## State of the pipeline (2026-11-30)
 
-- **1.6.0 is released**: tag `v1.6.0`, a Developer ID signed and notarized zip
-  on the GitHub release, the cask in the tap carrying its sha256.
-- **CI no longer takes part in a release.** For 1.6.0 the workflow still built
-  an ad-hoc zip on the tag and `publish.sh` waited for it and replaced it. That
-  was removed afterwards: CI now only runs the tests, and `publish.sh` creates
-  the release itself. Its checks, its refusal to re-publish and its test gate
-  have been run (`--check`, against `v1.6.0`); **its create-the-release branch
-  has not, and first runs for real on the next release.**
-- `build-7` is a leftover pre-release from the old workflow, harmless;
-  `gh release delete build-7 --cleanup-tag` removes it.
+- **1.6.1 is the current release**: tag `v1.6.1`, a Developer ID signed and
+  notarized zip on the GitHub release, the cask stamped with its sha256. It is
+  the first build that updates itself (*In-app updates*, below). 1.6.0 was the
+  first Homebrew release, earlier the same day.
+- **CI takes no part in a release.** It only runs the tests; `publish.sh`
+  creates the release itself. That branch (`gh release create --verify-tag`)
+  ran for the first time on 1.6.1 and worked as written.
+- **`scripts/e2e-update.sh` passed against the published 1.6.1 zip**
+  (`PASS: 0.0.1 -> 1.6.1`). Its first run, seconds after the publish, failed
+  on its own cross-check — an anonymous `curl` was still served GitHub's
+  cached "latest is 1.6.0" while the app had already installed 1.6.1 — so the
+  script now re-asks through that one-minute cache window before calling a
+  mismatch a failure.
+- `build-7` and `build-19` are leftover pre-releases from the old workflow,
+  harmless (the updater never offers a pre-release);
+  `gh release delete build-7 --cleanup-tag` removes one.
 
 ## Each release
 

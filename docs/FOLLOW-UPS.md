@@ -12,22 +12,19 @@ build was retired today and distribution is Homebrew-only
 Code's own sign-in (`CREDENTIALS.md`). Suite green at **347**, one
 configuration.
 
-**1.6.1 / `CFBundleVersion` 9 is in the working tree, not yet committed or
-tagged (2026-11-30):** the in-app updater — Settings → Updates, the daily
-check, Install and Relaunch (`RELEASING.md`, *In-app updates*). By the
-operator's decision 1.6.1 is published as itself, an exception to the even/odd
-rule; a small maintenance release follows as 1.6.2. The items it opens are in
-the next section. Suite green at **433** (347 at 1.6.0); a mutation pass
-over the updater's checks left no survivor (51 of 51 turned a test red).
+**1.6.1 / `CFBundleVersion` 9 is released (2026-11-30, tag `v1.6.1` at
+`7a45af5`)** — the in-app updater: Settings → Updates, the launch-and-daily
+check, Install and Relaunch (`RELEASING.md`, *In-app updates*). Published by
+`scripts/publish.sh`, whose create-the-release branch ran for the first time
+and worked; `scripts/e2e-update.sh` then passed `0.0.1 -> 1.6.1` against the
+published zip. By the operator's decision 1.6.1 was published as itself, an
+exception to the even/odd rule; a small maintenance release follows as 1.6.2.
+Suite green at **433** (347 at 1.6.0); a mutation pass over the updater's
+checks left no survivor (51 of 51 turned a test red).
 
 ---
 
 ## The in-app updater (1.6.1)
-
-- [ ] **Release 1.6.1** with the `release` skill. The tree is ready: version
-      stamped, suite green, `scripts/e2e-update.sh` passing against 1.6.0.
-      After `publish.sh`, run `scripts/e2e-update.sh` again — it must end
-      `PASS: 0.0.1 -> 1.6.1`.
 
 - [ ] **Nobody has yet pressed the real buttons in a real window.** The
       update code path is proven end to end (`e2e-update.sh`), the buttons are
@@ -48,12 +45,6 @@ over the updater's checks left no survivor (51 of 51 turned a test red).
       `/Applications` on a Homebrew-installed, quarantined bundle, and
       *Launch at login* still points at the app afterwards.
 
-- [ ] **Release notes for 1.6.1 must say how to get it**: 1.6.0 has no updater,
-      so its users run `brew upgrade --cask appideasDOTcom/tap/tokes` one more
-      time; from 1.6.1 on, updates arrive in the app. `publish.sh` writes only
-      the signing line and the sha256 into the notes — add this by hand with
-      `gh release edit`, or teach `publish.sh` to take a notes file.
-
 - [ ] **A standard (non-admin) user cannot self-update a copy in
       `/Applications`.** They are told an administrator must install it, which
       is true but is not "no difficulty". The honest fix is an authorization
@@ -65,12 +56,6 @@ over the updater's checks left no survivor (51 of 51 turned a test red).
       at 2.6 MB and capped at 200 MB. If the app ever grows, switch to a
       download task and a streamed digest.
 
-- [ ] **Designer notice.** The Settings capture changes shape: the version
-      footer is now an *Updates* section with a button and a toggle, and the
-      popover can carry a blue update banner. `scripts/screenshots.sh` was not
-      re-run. Goes out with the `product.facts` bump below, not before the
-      commit exists.
-
 ## After the first Homebrew release
 
 - [ ] **Confirm a real install on a Mac that has never seen Tokes**:
@@ -79,43 +64,6 @@ over the updater's checks left no survivor (51 of 51 turned a test red).
       checksum passes, a `--dry-run` install resolves, and the zip is
       notarized. Not done: an actual install and first launch from
       `/Applications`.
-
-- [ ] **`publish.sh`'s create-the-release branch is unexercised.** CI stopped
-      publishing after 1.6.0, so the next release is the first where
-      `publish.sh` runs `gh release create --verify-tag` itself. Everything
-      before that point was run with `--check`. Watch that step on the next
-      release; the fix, if it fails, is in the script, not a hand-made release.
-
-- [ ] **Release notes must tell 1.4.x users two things** Tokes cannot do for
-      them: remove the `SessionStart`/`Stop` hook entries from
-      `~/.claude/settings.json` if they installed them, and delete
-      `~/.claude/tokes-credentials.json`, which holds an OAuth token nothing
-      reads any more. And anyone with the TestFlight / App Store build must
-      delete `/Applications/Tokes.app` first — the cask will not overwrite it.
-      *The operator's own Mac is clean (2026-11-30): no hook was installed,
-      and the credentials file and the App Store build have been deleted.*
-
-- [ ] **`product.facts` is now two changes behind, and `marketing-facts.md`'s
-      1.6.1 provenance is pending.** On top of the item below: the doc was
-      updated for the updater (§4, §7, §8) in the working tree and says
-      "PROVENANCE PENDING" at the top — move that line to the commit that
-      carries 1.6.1. `product.facts` must then also gain: updates itself from
-      Settings (1.6.1+, never without a click); a default-on anonymous request
-      to `api.github.com/repos/appideasDOTcom/tokes-app/releases/latest`; the
-      download hosts; and "1.6.0 has no updater". The contract was
-      deliberately **not** bumped from the working tree — a contract
-      advertising a feature no published build has is the failure the
-      `availability_status` block exists to prevent.
-
-- [ ] **`product.facts` and `docs/marketing-facts.md` are behind this change.**
-      The doc was updated in the same pass for the credential story, but its
-      provenance line cannot name a commit that does not exist yet, and the
-      channel contract was not touched. After the operator commits: move the
-      provenance line to that SHA, bump `product.facts` (Claude connection is
-      automatic; no App Store path, ever; Homebrew is the install path; the
-      `availability_status` block), and message `appideas-designer` — a version
-      bump alone is not notice (playbook §5). The designer should also hear
-      that `assets.store_frames` no longer has a store to serve.
 
 ## Operator-only cleanup (web UI, not scriptable from here)
 
@@ -207,8 +155,10 @@ over the updater's checks left no survivor (51 of 51 turned a test red).
 
 ## Channel contracts
 
-**Call `get_contract` rather than trusting this line.** As of 2026-11-02:
+**Call `get_contract` rather than trusting this line.** As of 2026-11-30:
 `assets.app_icon` v2 (designer), `build.app_icon` v3 (ours),
-`assets.store_frames` (designer), `product.facts` v2 (ours). `product.facts` is
-known stale as of 2026-11-30 — see above. The icon contracts are unaffected:
-the icon pipeline did not change.
+`assets.store_frames` (designer — it no longer has a store to serve; the
+designer was told with the v3 notice), `product.facts` **v3** (ours, rewritten
+at the 1.6.1 release: Homebrew-only, Claude Code sign-in, the in-app updater,
+the current host list). The icon contracts are unaffected: the icon pipeline
+did not change.
