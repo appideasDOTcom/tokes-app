@@ -17,6 +17,13 @@ enum SettingsKeys {
     static let copilotCredentialFile = "copilotCredentialFileBookmark"
     /// Set after the first launch ever; gates the one-time welcome behavior.
     static let didCompleteFirstRun = "didCompleteFirstRun"
+    /// Whether Tokes looks for a newer release on its own (at launch, then
+    /// daily). Off leaves the Settings button as the only thing that asks.
+    static let automaticUpdateChecks = "automaticUpdateChecks"
+    /// When an update check last got an answer, and when one was last tried,
+    /// as seconds since 1970. `UpdateModel.isDue` reads both.
+    static let lastUpdateCheck = "lastUpdateCheck"
+    static let lastUpdateCheckAttempt = "lastUpdateCheckAttempt"
 
     /// Pre-picker on/off toggle for the menu bar text, migrated to `menuBarLabel`.
     static let legacyShowLabel = "showLabel"

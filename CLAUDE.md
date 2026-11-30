@@ -83,6 +83,66 @@ Hard-won gotchas from building this app. Read before debugging UI or logging iss
   user-picked plan allowance (GitHub doesn't report entitlement); and the history series
   id stays `copilot_premium` on both meters so history survives a premium-requests →
   AI-credits migration.
+- **Tokes updates itself (1.6.1+), with its own ~400 lines — no Sparkle, no
+  appcast, no extra key.** `UpdateChecker.swift` (GitHub `releases/latest`,
+  anonymous), `UpdateInstaller.swift` (download, verify, swap, relaunch),
+  `UpdateModel.swift` (state machine + the launch-and-daily schedule),
+  `Views/UpdateSection.swift`. `docs/RELEASING.md` § *In-app updates* is the
+  reference; read it before touching how a release is named or published,
+  because **the GitHub release is now every installed copy's update feed, live
+  the moment `publish.sh` creates it.** The parts that are easy to get wrong:
+  - **The trust decision is `CodeSignature.releaseRequirement` and nothing
+    else** — Developer ID chain, team `636YZVZ34J`, the bundle id, `notarized`.
+    The size and sha256 checks are transport checks: an attacker who controls
+    the feed controls the checksum too (there is a test built on exactly
+    that). Never "simplify" verification down to the digest, and never derive
+    the team from the running copy — an ad-hoc dev build has none and must
+    hold updates to the same bar.
+  - **The team ID is compiled into every copy in the field.** A release signed
+    under a different team is refused by all of them, forever. Certificate
+    renewal under the same team is fine.
+  - **Nothing installs without a click.** A check only sets `available`;
+    `installAndRelaunch()` is the single path to the installer. The operator
+    chose this over silent installs (2026-11-30); don't add an auto-install.
+  - **`UpdateModel`'s defaults end the process.** `terminate` is
+    `NSApp.terminate` and `relaunch` spawns a real helper, so a test that
+    reaches a successful install with either left at its default kills the
+    test runner. Build models through `UpdateHarness` (`UpdateModelTests`),
+    which stubs both. A default-constructed `UpdateModel()` is otherwise inert
+    — views take one as a default argument — and makes no request until
+    something is pressed or `startAutomaticChecks()` is called.
+  - **Pure `static` helpers on the `@MainActor` model must be `nonisolated`**,
+    or a plain (non-main-actor) `XCTestCase` cannot call them.
+  - **New source files go directly in `Sources/Tokes/` or
+    `Sources/Tokes/Views/`.** Three harnesses (`screenshots.sh`,
+    `visual-verify`, `e2e-update.sh`) compile the app by globbing exactly
+    those two directories; a file in a new subdirectory builds under SwiftPM
+    and breaks all three.
+  - **The swap is two plain renames, not `FileManager.replaceItemAt`.**
+    Measured: `replaceItemAt` copies the *old* bundle's extended attributes
+    onto the new one (a custom xattr on the old bundle survived the swap). The
+    installed bundle should carry what was signed and verified and nothing
+    inherited; the renames also give an explicit rollback.
+  - **`scripts/e2e-update.sh` is the end-to-end proof** and needs no
+    Accessibility permission: production update code in a scratch bundle
+    stamped 0.0.1 updates itself from the real release, then `codesign`,
+    `spctl` and `pgrep` check the result. Run it after every publish (the
+    `release` skill does). It launches the real published Tokes for a few
+    seconds — a second menu bar item, one real usage poll — so don't loop it
+    while the usage API is 429ing. `--manual` opens a real 0.0.1-stamped app to
+    click through. A real Tokes launched for a test **writes
+    `lastUpdateCheck` / `lastUpdateCheckAttempt` into the real preferences**;
+    delete them afterwards by explicit path (the two-domains trap above).
+  - **`WORK=$(cd "$(mktemp -d …)" && pwd -P)` is a repo-deleting bug in
+    waiting.** If `mktemp` fails, `cd ""` stays put, `WORK` becomes the
+    checkout, and a cleanup trap's `rm -rf "$WORK"` removes it. Take the
+    directory in one step, check it, canonicalise in a second, and have the
+    trap refuse any path that does not look like what `mktemp` made — as
+    `e2e-update.sh` does.
+  - GitHub's anonymous API allows 60 requests an hour per IP. The schedule
+    (once per launch, daily, never twice within an hour) is nowhere near it; a
+    403 with `x-ratelimit-remaining: 0` or a 429 reads as "try again later",
+    and an automatic check that fails says nothing at all.
 - **One build, distributed through Homebrew only.** The sandboxed Mac App Store flavor
   (`-DTOKES_APP_STORE`, `Distribution.swift`, `verify-appstore.sh`, the `appstore*`
   scripts) was retired on 2026-11-30: Apple rejected the submission as non-working, and
@@ -343,7 +403,9 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
   refuses one that is not notarized, so an ad-hoc zip can never reach the tap.
   Edit the cask in `packaging/homebrew/tokes.rb`, never in the tap: stamping
   overwrites the tap's copy. Version numbers follow the even/odd convention in
-  `docs/RELEASING.md` — an odd minor or patch is never published. **`--dist`
+  `docs/RELEASING.md` — an odd minor or patch is never published, **with one
+  decided exception: 1.6.1** (the first build with the updater; operator,
+  2026-11-30 — tag it, don't bump it). **`--dist`
   ran clean on 2026-11-30 (1.6.0: `source=Notarized Developer ID`, and the notarized
   app polled live Claude data). `publish.sh`'s create-the-release branch is new since
   then and first runs for real on the next release.**

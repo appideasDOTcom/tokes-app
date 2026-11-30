@@ -4,6 +4,7 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: StatusItemController?
     private var poller: UsagePoller?
+    private var updates: UpdateModel?
 
     /// Registers factory defaults for user-configurable settings.
     static func registerDefaults(in defaults: UserDefaults = .standard) {
@@ -16,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             SettingsKeys.copilotCustomAllowance: 1500.0,
             SettingsKeys.showScopedWeekly: true,
             SettingsKeys.showSession: true,
+            SettingsKeys.automaticUpdateChecks: true,
         ])
     }
 
@@ -83,8 +85,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let poller = UsagePoller(state: state, history: history)
         self.poller = poller
-        controller = StatusItemController(state: state, poller: poller)
+        let updates = UpdateModel()
+        self.updates = updates
+        controller = StatusItemController(state: state, poller: poller, updates: updates)
         poller.start()
+        // Looks for a newer release now (if one is due) and daily after;
+        // makes no request at all when the user has turned that off.
+        updates.startAutomaticChecks()
 
         // Open Settings on the very first launch: with Claude Code signed in
         // it confirms there is nothing to set up, and without it the first
@@ -95,8 +102,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Stops the poll timer and its observers.
+    /// Stops the poll timer, its observers, and the update-check timer.
     func applicationWillTerminate(_ notification: Notification) {
         poller?.stop()
+        updates?.stopAutomaticChecks()
     }
 }

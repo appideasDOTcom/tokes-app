@@ -12,7 +12,64 @@ build was retired today and distribution is Homebrew-only
 Code's own sign-in (`CREDENTIALS.md`). Suite green at **347**, one
 configuration.
 
+**1.6.1 / `CFBundleVersion` 9 is in the working tree, not yet committed or
+tagged (2026-11-30):** the in-app updater — Settings → Updates, the daily
+check, Install and Relaunch (`RELEASING.md`, *In-app updates*). By the
+operator's decision 1.6.1 is published as itself, an exception to the even/odd
+rule; a small maintenance release follows as 1.6.2. The items it opens are in
+the next section. Suite green at **433** (347 at 1.6.0); a mutation pass
+over the updater's checks left no survivor (51 of 51 turned a test red).
+
 ---
+
+## The in-app updater (1.6.1)
+
+- [ ] **Release 1.6.1** with the `release` skill. The tree is ready: version
+      stamped, suite green, `scripts/e2e-update.sh` passing against 1.6.0.
+      After `publish.sh`, run `scripts/e2e-update.sh` again — it must end
+      `PASS: 0.0.1 -> 1.6.1`.
+
+- [ ] **Nobody has yet pressed the real buttons in a real window.** The
+      update code path is proven end to end (`e2e-update.sh`), the buttons are
+      proven to call it (`UpdateViewTests`, through ViewInspector), and the
+      real app binary is proven to find an update at launch (debug log, a
+      0.0.1-stamped build). What no automated run did is click *Check for
+      Updates* and *Install and Relaunch* in the live Settings window — that
+      needs Accessibility permission the agent's shell does not have.
+      `scripts/e2e-update.sh --manual` opens a real Tokes stamped 0.0.1 for
+      exactly this; it takes a minute. Done when the operator has watched it
+      restart as the published version.
+
+- [ ] **1.6.1 -> 1.6.2 is the first update anyone takes through the app.**
+      Until 1.6.2 exists, the only "newer release" a real 1.6.1 can meet is
+      none. When 1.6.2 is published, update the operator's own installed
+      1.6.1 from Settings before telling anyone else to, and confirm two
+      things the scratch-directory e2e cannot: the swap works in
+      `/Applications` on a Homebrew-installed, quarantined bundle, and
+      *Launch at login* still points at the app afterwards.
+
+- [ ] **Release notes for 1.6.1 must say how to get it**: 1.6.0 has no updater,
+      so its users run `brew upgrade --cask appideasDOTcom/tap/tokes` one more
+      time; from 1.6.1 on, updates arrive in the app. `publish.sh` writes only
+      the signing line and the sha256 into the notes — add this by hand with
+      `gh release edit`, or teach `publish.sh` to take a notes file.
+
+- [ ] **A standard (non-admin) user cannot self-update a copy in
+      `/Applications`.** They are told an administrator must install it, which
+      is true but is not "no difficulty". The honest fix is an authorization
+      prompt for the swap; not built, because Homebrew itself needs an admin
+      account to have installed the cask there in the first place. Revisit if
+      anyone reports it.
+
+- [ ] **The installer holds the whole zip in memory** (`session.data`), fine
+      at 2.6 MB and capped at 200 MB. If the app ever grows, switch to a
+      download task and a streamed digest.
+
+- [ ] **Designer notice.** The Settings capture changes shape: the version
+      footer is now an *Updates* section with a button and a toggle, and the
+      popover can carry a blue update banner. `scripts/screenshots.sh` was not
+      re-run. Goes out with the `product.facts` bump below, not before the
+      commit exists.
 
 ## After the first Homebrew release
 
@@ -37,6 +94,18 @@ configuration.
       delete `/Applications/Tokes.app` first — the cask will not overwrite it.
       *The operator's own Mac is clean (2026-11-30): no hook was installed,
       and the credentials file and the App Store build have been deleted.*
+
+- [ ] **`product.facts` is now two changes behind, and `marketing-facts.md`'s
+      1.6.1 provenance is pending.** On top of the item below: the doc was
+      updated for the updater (§4, §7, §8) in the working tree and says
+      "PROVENANCE PENDING" at the top — move that line to the commit that
+      carries 1.6.1. `product.facts` must then also gain: updates itself from
+      Settings (1.6.1+, never without a click); a default-on anonymous request
+      to `api.github.com/repos/appideasDOTcom/tokes-app/releases/latest`; the
+      download hosts; and "1.6.0 has no updater". The contract was
+      deliberately **not** bumped from the working tree — a contract
+      advertising a feature no published build has is the failure the
+      `availability_status` block exists to prevent.
 
 - [ ] **`product.facts` and `docs/marketing-facts.md` are behind this change.**
       The doc was updated in the same pass for the credential story, but its
@@ -80,7 +149,14 @@ configuration.
 - [ ] **The Settings window is taller than its content.** The Claude section
       lost its picker and per-source controls, but the form is still framed at
       460x620 because the Copilot section needs the room when it is fully
-      open. With Copilot off there is visible slack at the bottom.
+      open. With Copilot off there is visible slack at the bottom. *(1.6.1 used that slack
+      up: the Updates section is first in the form — at the bottom its Install
+      button was below the fold — and with Copilot off the last Behavior row,
+      Launch at login, now sits on the fold and needs a nudge of scroll; while
+      an update is on offer the section is two rows taller still. Making the
+      form ~40pt taller would fit the idle state. Not done here for the same
+      reason as the rest of this item: 460x620 is written into the designer's
+      capture harness and the `visual-verify` skill.)*
 
 - [ ] **Copilot copy still says "premium requests" in two places that can now
       contradict the row they describe.** GitHub replaced premium requests with

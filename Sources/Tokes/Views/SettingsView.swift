@@ -2,13 +2,17 @@ import ServiceManagement
 import SwiftUI
 
 /// Settings form: Claude and Copilot connections, refresh interval,
-/// menu bar label, and launch at login.
+/// menu bar label, launch at login, and software update.
 ///
 /// Claude has no credential controls: its one source is Claude Code's own
 /// sign-in, read automatically, so the section is an explanation and a Test
 /// Connection button. Copilot keeps a source picker.
 struct SettingsView: View {
     let onCredentialsChanged: () -> Void
+    /// Software update state. The app passes the one model the popover and
+    /// the daily check share; the default is inert until a button is pressed,
+    /// and a test that presses one injects a model with a scripted checker.
+    var updates = UpdateModel()
 
     /// The keychain slot the Copilot manual-token field and the GitHub sign-in
     /// read and write. Injectable so a test that renders this view does not
@@ -80,6 +84,13 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            // First, not last. The form is a fixed 460x620 and scrolls: at the
+            // bottom this section sat below the fold (measured in a render),
+            // so the popover's "Update…" button opened a window whose Install
+            // button had to be scrolled to. Up here the offer, the progress
+            // and any failure are in view the moment Settings opens.
+            UpdateSection(model: updates)
+
             Section("Claude Connection") {
                 Text(Self.claudeConnectionHelp)
                     .font(.caption)
@@ -147,12 +158,6 @@ struct SettingsView: View {
                             launchAtLogin = launchAtLoginStatus()
                         }
                     }
-            }
-
-            Section {
-                Text("Tokes \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev")")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

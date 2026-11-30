@@ -29,7 +29,11 @@ Work out what to tag and say it in one short message. Check, in this order:
      `1.8.0` — and increment `CFBundleVersion` by one. Edit the plist yourself;
      say which you chose and why, so the operator can overrule it.
    - If the version is odd in either position, it is a development version and
-     must not be tagged. Bump it the same way.
+     must not be tagged. Bump it the same way. **One exception, already
+     decided: 1.6.1.** The operator ruled on 2026-11-30 that 1.6.1 — the first
+     build with the in-app updater — is published as itself, with the
+     maintenance release after it as 1.6.2. Do not bump 1.6.1 to 1.6.2; tag
+     it. The exception is that one version, not a change to the convention.
 2. **Tests.** Run `scripts/test.sh`. Do not ask for a tag on a red suite.
 3. **Docs that name the version.** `docs/FOLLOW-UPS.md` (status line) and
    `docs/marketing-facts.md` (provenance line) — bring them up to date in the
@@ -102,6 +106,15 @@ When it succeeds, verify rather than trust the exit code:
   and notes carrying the same value.
 - `brew style <tap>/Casks/tokes.rb` is clean.
 
+- **`scripts/e2e-update.sh` passes and names this version** (`PASS: 0.0.1 ->
+  <version>`). From 1.6.1 on, the GitHub release is not only what Homebrew
+  downloads: it is the feed every installed copy updates itself from, live
+  from the moment `publish.sh` creates it. This run is the proof that the zip
+  just published is one the in-app updater will find, verify and install. It
+  takes no focus and clicks nothing; for a few seconds a second Tokes appears
+  in the menu bar. If it fails, say so before anything else — installed copies
+  are being offered a release they cannot install.
+
 Then tell the operator, briefly: the release URL, that the cask is stamped,
 and that **the one remaining step is theirs — commit and push the tap**
 (`Casks/tokes.rb`).
@@ -125,6 +138,23 @@ reads like a broken cask and is not one. Only `install` / `reinstall` /
 The install command to give anyone is exactly
 `brew install --cask appideasDOTcom/tap/tokes` — never a `brew tap` followed
 by a short name.
+
+## What a release must be for installed copies to see it
+
+The updater (`GitHubReleaseClient`) asks GitHub for the repository's *latest*
+release and accepts exactly what `publish.sh` produces: a final (not draft,
+not pre-release) release tagged `v<version>`, with an asset named
+`Tokes-<version>.zip` holding a `Tokes.app` that is Developer ID signed by
+team `636YZVZ34J`, notarized **and stapled**, whose own version is
+`<version>`. `GitHubReleaseClientTests` pins the three names against
+`publish.sh` and the cask template. So:
+
+- Never hand-make a release, rename the asset, or mark a real release as a
+  pre-release — installed copies would not be offered it, silently.
+- Never publish a version **lower** than one already out: copies on the higher
+  one will (correctly) call themselves up to date and refuse it.
+- A release cannot be recalled from copies that already installed it. The fix
+  for a bad release is a higher version, not deleting the release.
 
 ## Three things the first release taught
 

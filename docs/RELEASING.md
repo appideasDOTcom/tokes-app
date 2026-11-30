@@ -22,6 +22,10 @@ things follow. Published instructions must never shorten the command to
 There is no Mac App Store build. It was retired on 2026-11-30; the reasoning
 and what was removed are in `retired/app-store-2026-11-30.md`.
 
+**From 1.6.1 the app updates itself**, and the GitHub release is its feed as
+well as the cask's download — see *In-app updates* below before changing
+anything about how a release is named or published.
+
 ## State of the pipeline (2026-11-30)
 
 - **1.6.0 is released**: tag `v1.6.0`, a Developer ID signed and notarized zip
@@ -47,7 +51,12 @@ procedure with the checks around it.)
 
    ```sh
    scripts/e2e-smoke.sh                 # real status item -> popover -> close
+   scripts/e2e-update.sh                # self-update against the LAST release
    ```
+
+   Before the tag, `e2e-update.sh` can only prove the updater against the
+   release that is already out. Run it again after step 4 — then it proves the
+   release just published is one installed copies can take.
 
 3. **Operator:** commit, push, then `git tag v<version> && git push origin
    v<version>`. Nothing happens on GitHub when the tag lands — CI has no tag
@@ -74,9 +83,73 @@ procedure with the checks around it.)
    tap is pushed again.
    **Edit the cask in the template, never in the tap**: the next stamp
    overwrites the tap's copy.
-5. **Operator:** commit and push the tap.
-6. Update `product.facts` and `docs/marketing-facts.md` if this release
+5. Run `scripts/e2e-update.sh`. It must end `PASS: 0.0.1 -> <version>` with
+   the version just published: the in-app updater found, verified, installed
+   and relaunched the new zip.
+6. **Operator:** commit and push the tap.
+7. Update `product.facts` and `docs/marketing-facts.md` if this release
    changes what copy may claim (`FOLLOW-UPS.md`).
+
+## In-app updates
+
+Since 1.6.1 a user never needs Homebrew, a Terminal or a download page to
+update: *Settings → Updates → Check for Updates*, then *Install and Relaunch*.
+Tokes also checks by itself at launch and daily (a Settings toggle turns that
+off) and announces a newer version in the popover; it never installs without a
+click. There is no Sparkle, no appcast and no extra signing key — the pieces
+are `UpdateChecker.swift`, `UpdateInstaller.swift` and `UpdateModel.swift`.
+
+**The feed is the GitHub release `publish.sh` already creates.** The app asks
+`api.github.com/repos/appideasDOTcom/tokes-app/releases/latest`, anonymously.
+GitHub's "latest" is the newest release that is neither a draft nor a
+pre-release, which is why the leftover `build-N` pre-releases are never
+offered. The app then requires all of:
+
+| What | Why it matters to a release |
+|---|---|
+| tag `v<version>`, parsed as dotted digits | a tag that is not a version is "no update" |
+| asset `Tokes-<version>.zip`, under this repo's `releases/download/` | the names `publish.sh` uses; pinned by `GitHubReleaseClientTests` |
+| size and sha256 match what GitHub reports | transport check only |
+| the `Tokes.app` inside satisfies `CodeSignature.releaseRequirement` | **the trust decision**: Apple-rooted Developer ID chain, team `636YZVZ34J`, bundle id `com.appideas.tokes`, notarized |
+| the bundle's own version equals the tag's, and is newer than the running copy | no mislabeled zip, no downgrade |
+
+Three consequences for whoever releases:
+
+- **The moment `gh release create` returns, every installed copy can see the
+  release** (within a day, or at once from the Settings button). There is no
+  staging. `publish.sh`'s test gate is the only thing in front of it.
+- **Notarized and stapled is required, not just preferred.** `notarized` in the
+  requirement is satisfied offline by the stapled ticket. `release.sh --dist`
+  staples and `cask.sh` refuses a zip that is not, so the pipeline cannot
+  produce a release the updater rejects — a hand-uploaded zip can.
+- **The team ID is compiled into every installed copy.** Renewing the
+  Developer ID certificate under the same team changes nothing. Signing a
+  release under a *different* team would strand every copy in the field: they
+  would refuse it, correctly, forever. If that ever has to happen, ship one
+  last release under the old team whose requirement accepts both.
+
+**Homebrew and the updater do not fight.** The cask carries `auto_updates
+true`, so `brew upgrade` skips Tokes unless given `--greedy`, and
+`brew uninstall` still removes whatever version is in `/Applications`. The cask
+is still stamped on every release: it is what a *new* install gets. Homebrew's
+own record of the installed version goes stale after a self-update; that is
+normal for every self-updating cask.
+
+**1.6.0 has no updater.** Its users reach 1.6.1 the old way, once:
+`brew upgrade --cask appideasDOTcom/tap/tokes`. The first update anyone takes
+*through the app* is 1.6.1 -> 1.6.2.
+
+**What an update needs on the user's Mac:** an account that can write to the
+folder Tokes is in (true for an admin user and `/Applications`; a standard
+user is told an administrator has to install it), and a copy not running from
+Gatekeeper's read-only translocation mount (cask installs are not; the app
+says so if it is).
+
+`scripts/e2e-update.sh` is the proof, and it is cheap: it compiles the
+production update code into a scratch bundle stamped 0.0.1, lets it update
+itself from the real release, and then checks the result with `codesign`,
+`spctl` and `pgrep` — tools that share nothing with the app. `--manual` instead
+opens a real 0.0.1-stamped Tokes for a human to click through.
 
 ## Signing and notarization
 
@@ -114,6 +187,13 @@ Linux-kernel convention, applied at **both** the minor and patch level:
 So 1.4.0 and 1.4.2 are release candidates within the 1.4 line; 1.4.1 and 1.4.3
 are test builds. Work toward the *next* release line happens at 1.5.x and lands
 as 1.6.0. Never publish an odd number in either position.
+
+**One exception, by the operator's decision (2026-11-30): 1.6.1 is published.**
+It is the first build with the in-app updater, and the maintenance release
+after it is 1.6.2 — which makes 1.6.1 -> 1.6.2 the first update taken through
+the app, on a real released pair rather than a test build nobody else has. The
+convention is otherwise unchanged; nothing in the scripts enforces it either
+way.
 
 `CFBundleVersion` is separate and monotonic across the whole app — it is never
 reset when the marketing version changes. Nothing enforces that any more (App

@@ -168,14 +168,19 @@ final class StatusItemControllerLiveTests: XCTestCase {
     func testTheContextMenuIsWiredToTheRealActions() throws {
         let c = try makeController()
         let menu = c.contextMenu()
-        XCTAssertEqual(menu.items.map(\.title), ["Refresh Now", "Settings…", "", "Quit Tokes"])
-        XCTAssertTrue(menu.items[2].isSeparatorItem)
+        XCTAssertEqual(menu.items.map(\.title),
+                       ["Refresh Now", "Settings…", "Check for Updates…", "", "Quit Tokes"])
+        XCTAssertTrue(menu.items[3].isSeparatorItem)
         XCTAssertTrue(menu.items[0].target === c)
         XCTAssertTrue(menu.items[1].target === c)
         XCTAssertEqual(menu.items[1].action, NSSelectorFromString("settingsAction"))
         XCTAssertEqual(menu.items[1].keyEquivalent, ",")
-        XCTAssertEqual(menu.items[3].action, #selector(NSApplication.terminate(_:)))
-        XCTAssertEqual(menu.items[3].keyEquivalent, "q")
+        // Not performed here: the action opens Settings, which raises a window.
+        XCTAssertTrue(menu.items[2].target === c)
+        XCTAssertEqual(menu.items[2].action, NSSelectorFromString("checkForUpdatesAction"))
+        XCTAssertTrue(c.responds(to: NSSelectorFromString("checkForUpdatesAction")))
+        XCTAssertEqual(menu.items[4].action, #selector(NSApplication.terminate(_:)))
+        XCTAssertEqual(menu.items[4].keyEquivalent, "q")
     }
 
     func testRefreshNowInTheMenuActuallyPolls() throws {

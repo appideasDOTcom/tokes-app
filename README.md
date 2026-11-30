@@ -18,9 +18,9 @@ AI credits (or premium requests, on a grandfathered plan) against your monthly a
   countdowns. When both providers report, sections are grouped under **Claude** /
   **GitHub Copilot** headings and Copilot's chart line is dashed so the two are easy to
   tell apart. **Click** to pin the popover; click outside or click the icon again to dismiss.
-- **Right-click** for Refresh / Settings / Quit.
+- **Right-click** for Refresh / Settings / Check for Updates / Quit.
 - **Settings** (gear in the popover): Copilot on/off and its credential source, refresh interval,
-  launch at login, and **Show in menu bar** — off, the highest value, or one specific
+  launch at login, software update (see *Updates* below), and **Show in menu bar** — off, the highest value, or one specific
   measurement (Session, Weekly, the model-scoped weekly, or Copilot Premium). The
   session, model-scoped and Copilot entries are offered only while those are switched on
   (hide the session limit on a plan without a 5-hour window, such as Claude Ultra); if the
@@ -106,6 +106,37 @@ Homebrew is the only distribution channel. There is no Mac App Store version: Ap
 sandbox rules forbid reading Claude Code's sign-in, which is the one Claude path that
 works without setup (`docs/retired/app-store-2026-11-30.md`).
 
+### Updates
+
+Tokes updates itself — no Terminal, no download page. **Settings → Updates → Check for
+Updates** asks GitHub for the newest release; if there is one, **Install and Relaunch**
+downloads it, verifies it, replaces the app where it sits, and restarts it. That is the
+whole procedure.
+
+- **It also looks on its own**: once when it starts and once a day after that, unless you
+  turn off *Check for updates automatically*. When it finds a newer version the popover
+  says so, with an **Update…** button that opens Settings. **Nothing is ever installed
+  without your click.**
+- **What it trusts is the code signature, not the download.** An update is installed only
+  if the app inside the zip is signed by APPideas' Apple Developer ID team and notarized
+  by Apple — the same check Gatekeeper makes — and is the announced version and newer
+  than the one running. A tampered, re-signed, mislabeled or older build is refused and
+  your copy is left exactly as it was.
+- **What it sends**: one anonymous request to
+  `api.github.com/repos/appideasDOTcom/tokes-app/releases/latest` per check — no token, no
+  account, not even the version you run — and, only when you click install, a download of
+  the release zip from `github.com` (GitHub serves the file from
+  `release-assets.githubusercontent.com`).
+- **Homebrew users**: the cask is marked `auto_updates`, so `brew upgrade` leaves Tokes to
+  update itself. The first build with the updater is **1.6.1** — from 1.6.0, run
+  `brew upgrade --cask appideasDOTcom/tap/tokes` one last time.
+- If Tokes sits somewhere your account cannot write to, it says so instead of updating;
+  an administrator has to install that one.
+
+The mechanism is ~400 lines in `UpdateChecker.swift`, `UpdateInstaller.swift` and
+`UpdateModel.swift` — there is no updater framework and still no third-party code in the
+shipped app. `scripts/e2e-update.sh` proves it end to end against the published release.
+
 ### Build & run
 
 **Requires Xcode 26 or newer** — only its `actool` can compile the `.icon`
@@ -157,7 +188,13 @@ Connection buttons' resolve-fetch-report path, the poller's timer and observer
 lifecycle (a settings change reschedules, a Copilot toggle re-polls, waking from
 sleep polls, `stop()` silences all of it), the Settings import/forget flow end to
 end into the providers, and the security-scoped bookmark's refresh rule (a stale
-refresh must not downgrade a scoped grant to a plain one). The interaction layer
+refresh must not downgrade a scoped grant to a plain one). The in-app updater is
+covered from the version comparison up: the release feed's parsing and its refusals (a
+pre-release, a foreign download host), the installer run for real against ad-hoc-signed
+fixture bundles built on the spot (a verified newer release is swapped in; an unsigned,
+tampered, mislabeled, older or symlinked one leaves the installed copy untouched), the
+daily-check schedule against an injected clock, and the Settings buttons driving all of
+it. The interaction layer
 is tested for real via ViewInspector (a test-only dependency): Settings' toggles,
 buttons, and `onChange` handlers are driven against the live view hosted in a
 windowless controller, and the status item controller is exercised against a
