@@ -9,7 +9,7 @@ the session-limit toggle (§2, §4, first-run defaults) and the menu bar strip
 (§4). Claims outside those areas were not re-read and still cite the 1.4.2
 source.
 
-**Rewritten on 2026-11-30 for the 1.5.0 working tree — not yet a commit, so no
+**Rewritten on 2026-11-30 for the 1.6.0 working tree — not yet a commit, so no
 SHA to cite; move this line to the commit once it exists.** That change retired
 the Mac App Store build and the Claude import/export path: §1, §5 (Settings),
 §6, §7, §8, §9 and §10 item 4 were all re-derived from the source as it stands.
@@ -149,7 +149,7 @@ Off by default; one toggle in Settings turns it on.
 ### Settings (`SettingsView.swift`)
 
 Four sections: **Claude Connection**, **GitHub Copilot**, **Behavior**, and a
-version footer that reads e.g. `Tokes 1.5.0`. The Claude section has **no
+version footer that reads e.g. `Tokes 1.6.0`. The Claude section has **no
 controls** — an explanation and a Test Connection button — because there is
 nothing to configure (§6).
 
@@ -287,9 +287,9 @@ Flagging these because a landing page is exactly where they would be claimed
 prematurely:
 
 1. **`brew install --cask appideasDOTcom/tap/tokes` does not work today.** The
-   tap has no Tokes cask published — one is written but carries placeholder
-   values until the first notarized release exists.
-2. **No notarized Developer ID build has ever shipped.** The GitHub releases
+   tap has no Tokes cask published — 1.6.0 is built and notarized locally but
+   not yet released.
+2. **No notarized Developer ID build has been published.** The GitHub releases
    that have a zip (v1.0.0, v1.2.0) are ad-hoc signed, so a direct download
    today needs the right-click → Open dance on first launch.
 3. **There is no Mac App Store listing and none is coming.** No store URL, no

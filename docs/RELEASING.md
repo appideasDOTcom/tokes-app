@@ -14,17 +14,24 @@ and what was removed are in `retired/app-store-2026-11-30.md`.
 
 Read this before assuming any of it has run.
 
-- **No notarized release exists yet.** `v1.0.0`, `v1.2.0` and `v1.4.2` are
-  ad-hoc signed (v1.4.2 has no zip at all), so `brew install` does not work
-  today. The tap checkout carries a `Casks/tokes.rb` with placeholder
-  `version`/`sha256` that must not be pushed until it is stamped.
-- **`scripts/release.sh --dist` has never run end to end.** The login keychain
-  holds a `Developer ID Application` identity and the script discovers it, but
-  signing, notarizing and stapling were written, not exercised. The ad-hoc
-  path (`scripts/release.sh`) and every refusal in `scripts/cask.sh` are
-  tested.
+- **`scripts/release.sh --dist` works.** Run for 1.6.0 on 2026-11-30: the
+  Developer ID identity was discovered, Apple's notary service returned
+  `Accepted`, the ticket stapled, and `spctl` reported
+  `source=Notarized Developer ID`. The notarized app was then launched and
+  recorded a live Claude sample — so the hardened runtime does not break the
+  `/usr/bin/security` read.
+- **No notarized release is published yet.** `v1.0.0`, `v1.2.0` and `v1.4.2`
+  are ad-hoc signed (v1.4.2 has no zip at all), so `brew install` does not
+  work until 1.6.0 is tagged, its notarized zip is attached, and the tap is
+  pushed.
+- **The tap checkout's `Casks/tokes.rb` is stamped for 1.6.0 from the local
+  zip**, not from a published asset. It is correct only if that exact zip is
+  the one attached to the release; re-run `scripts/cask.sh --tap <dir>`
+  without `--zip` after publishing to stamp from what is really there.
 - **CI signs only when its five secrets exist**, and they are not set. Until
-  they are, a tag publishes an ad-hoc zip — which `scripts/cask.sh` refuses.
+  they are, a tag publishes an ad-hoc zip — which `scripts/cask.sh` refuses —
+  and the notarized one has to replace it by hand (below). The signing step
+  in `build.yml` has never executed.
 
 ## Each release
 

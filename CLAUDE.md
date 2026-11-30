@@ -325,6 +325,6 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
   signing secrets are absent, and that check is what keeps it out of the tap.
   Edit the cask in `packaging/homebrew/tokes.rb`, never in the tap: stamping
   overwrites the tap's copy. Version numbers follow the even/odd convention in
-  `docs/RELEASING.md` — an odd minor or patch is never published. **As of
-  2026-11-30 `--dist` and the CI signing step have never run end to end**; that
-  doc's status section says what is and is not proven.
+  `docs/RELEASING.md` — an odd minor or patch is never published. **`--dist`
+  ran clean on 2026-11-30 (1.6.0: `source=Notarized Developer ID`, and the notarized
+  app polled live Claude data); the CI signing step has still never executed.**

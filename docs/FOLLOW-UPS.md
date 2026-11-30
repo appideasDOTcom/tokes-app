@@ -5,8 +5,8 @@ looks like, so it can be picked up cold. Anything that closed has moved to
 `retired/` or into the doc that describes current behaviour — this file is not
 a history.
 
-**Status, 2026-11-30:** repo is **1.5.0 / `CFBundleVersion` 7** — a
-development-line version, not a release (`RELEASING.md`). The Mac App Store
+**Status, 2026-11-30:** repo is **1.6.0 / `CFBundleVersion` 8**, built,
+notarized and verified locally but not tagged or published. The Mac App Store
 build was retired today and distribution is Homebrew-only
 (`retired/app-store-2026-11-30.md`); Claude has one credential source, Claude
 Code's own sign-in (`CREDENTIALS.md`). Suite green at **347**, one
@@ -16,32 +16,22 @@ configuration.
 
 ## Before the first Homebrew release
 
-- [ ] **Run `scripts/release.sh --dist` end to end.** It discovers the
-      Developer ID identity (the login keychain holds exactly one, verified
-      2026-11-30), signs with the hardened runtime, notarizes with the App
-      Store Connect API key in `packaging/appstore/asc-credentials.env`, and
-      staples. All of that was written and none of it has run: only the ad-hoc
-      path and `scripts/cask.sh`'s refusals are tested. Two things to watch on
-      the first run — whether the API key's role is allowed to notarize, and
-      whether the hardened runtime breaks the `/usr/bin/security` or `gh`
-      subprocesses (it should not; neither needs an entitlement). Done when
-      `spctl` prints `source=Notarized Developer ID` and the notarized app
-      shows live Claude data.
+- [ ] **Publish 1.6.0.** The notarized zip exists locally
+      (`build/Tokes-1.6.0.zip`, sha256 `5c65b8d8…4667`, built from the
+      uncommitted tree — commit before tagging, and rebuild if the source
+      changes first). In order: commit and push; tag `v1.6.0` and push the
+      tag; **wait for the tag's CI run to finish** (it attaches its own ad-hoc
+      zip); replace it with
+      `gh release upload v1.6.0 build/Tokes-1.6.0.zip --clobber`; run
+      `scripts/cask.sh --tap <dir>` with no `--zip`, which re-stamps the cask
+      from the published asset and proves the two match; push the tap. Done
+      when `brew install --cask appideasDOTcom/tap/tokes` works on a Mac that
+      has never seen Tokes.
 
-- [ ] **Decide where the notarized zip is built.** Either add the five CI
-      secrets listed in `RELEASING.md` (then a tag push publishes a notarized
-      zip by itself), or build locally and replace the asset after CI's run.
-      The signing step in `build.yml` has never executed with secrets present.
-
-- [ ] **Publish the cask.** The tap checkout has a `Casks/tokes.rb` carrying
-      placeholder `version`/`sha256` and a header saying not to push it.
-      `scripts/cask.sh --tap <dir>` stamps it from the published, notarized
-      asset. Done when `brew install --cask appideasDOTcom/tap/tokes` works on
-      a Mac that has never seen Tokes.
-
-- [ ] **Pick the release version.** 1.5.0 is odd, so by `RELEASING.md` it is
-      never published; the release would be 1.6.0. Operator's call whether the
-      convention still stands.
+- [ ] **Decide whether CI should build the notarized zip.** Adding the five
+      secrets listed in `RELEASING.md` makes a tag push publish a notarized
+      zip by itself and removes the wait-then-clobber step above. The signing
+      step in `build.yml` has never executed with secrets present.
 
 - [ ] **Release notes must tell 1.4.x users two things** Tokes cannot do for
       them: remove the `SessionStart`/`Stop` hook entries from
@@ -49,9 +39,8 @@ configuration.
       `~/.claude/tokes-credentials.json`, which holds an OAuth token nothing
       reads any more. And anyone with the TestFlight / App Store build must
       delete `/Applications/Tokes.app` first — the cask will not overwrite it.
-      *On the operator's Mac (checked 2026-11-30): no hook is installed; the
-      credentials file exists, dated 2026-11-21; `/Applications/Tokes.app` is
-      the App Store build.*
+      *The operator's own Mac is clean (2026-11-30): no hook was installed,
+      and the credentials file and the App Store build have been deleted.*
 
 - [ ] **`product.facts` and `docs/marketing-facts.md` are behind this change.**
       The doc was updated in the same pass for the credential story, but its
