@@ -25,6 +25,10 @@ that commit; nothing else was re-read. The one claim a consumer must change: §8
 used to say "there is no in-app updater — don't promise automatic updates".
 From 1.6.1 there is one; read §8 for exactly what may be promised.
 
+**Updated on 2026-11-30 against commit `c0faa79` — the `v1.6.2` tag
+(marketing version **1.6.2**, `CFBundleVersion` **10**).** Only §5's popover line was
+re-derived: opening the popover no longer polls. Nothing else was re-read.
+
 **Do not source claims from `README.md`.** It is a summary, with no source
 reference per claim, and it has drifted from the mechanism once already (it
 described the pre-build-6 credential story until 1.4.4 rewrote the section).
@@ -186,8 +190,12 @@ reporting a credentials error (`AppDelegate.applicationDidFinishLaunching`).
 ## 5. Behavior a user notices under stress
 
 - **Refresh interval** default **60 s**, floored at 10 s.
-- Opening the popover refreshes if data is stale, but with its own rate floor, so
-  brushing past the menu bar repeatedly does not hammer the endpoint.
+- **Opening the popover never polls** (1.6.2+), on hover or on click: it shows
+  the last poll's numbers and their "Updated N ago". Brushing past the menu bar
+  costs the usage endpoint nothing. Off-schedule polls happen only when the user
+  asks — the popover's refresh button or *Refresh Now* in the right-click menu
+  (`StatusItemController.showPopover`). Before 1.6.2 opening it refreshed stale
+  data; don't describe that.
 - **HTTP 429**: Tokes keeps the last snapshot, shows a banner, and stops polling
   Claude entirely until the backoff passes — `Retry-After` when present (clamped
   to 30 s…15 min), otherwise 90 s doubling per consecutive 429, capped at 15 min.

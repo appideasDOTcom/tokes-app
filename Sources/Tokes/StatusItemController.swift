@@ -34,7 +34,17 @@ final class StatusItemController: NSObject {
     /// Internal (not private) so tests can reach the real button and remove
     /// the item from the bar when they finish.
     let statusItem: NSStatusItem
-    private let popover = NSPopover()
+    /// Internal (not private) so tests can reach the hosted `PopoverView` and
+    /// press its buttons without the popover ever being shown.
+    let popover = NSPopover()
+    /// Puts the popover on screen. A test seam only: the app never changes it.
+    /// Showing the real popover raises a window, which no test may do, so
+    /// without this the open path — hover and click both end in `showPopover`
+    /// — could not be driven at all, and "opening the popover does not poll"
+    /// would be a comment rather than a checked fact.
+    var presentPopover: (NSPopover, NSStatusBarButton) -> Void = { popover, button in
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
+    }
     private var settingsWindow: NSWindow?
     private var cancellables = Set<AnyCancellable>()
 
@@ -290,12 +300,18 @@ final class StatusItemController: NSObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
     }
 
-    /// Shows the popover under the status item, refreshing stale data first.
+    /// Shows the popover under the status item with whatever the last poll
+    /// published. **Opening it never polls** — on hover or on click. It used
+    /// to refresh stale data first, and because the popover opens on a 0.15 s
+    /// hover dwell, ordinary use of the menu bar became a stream of off-schedule
+    /// requests that ran the usage endpoint into its 429s more often than not.
+    /// The operator reversed that on 2026-11-30: data arrives on the poll
+    /// schedule, and off-schedule only when the user asks (the popover's
+    /// refresh button, or Refresh Now in the right-click menu).
     private func showPopover() {
         guard let button = statusItem.button, !popover.isShown else { return }
         DebugLog.log("Tokes: showing popover")
-        poller.refreshIfStale()
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
+        presentPopover(popover, button)
         repositionPopoverWindow()
         // The app is an inactive accessory; without key status the popover's
         // controls would swallow the first click.

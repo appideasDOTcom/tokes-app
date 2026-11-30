@@ -30,8 +30,11 @@ puts the file back. Verdicts:
 | `BUILD` | the mutant did not compile | the mutation is wrong, not the tests |
 | `STALE` | the `old` text is not in the file exactly once | the source moved; re-point the mutation |
 
-`scripts/mutations/updater.py` is the existing set: 51 mutations over the
-in-app updater, all red on 2026-11-30. Run `--check` whenever you edit
+The committed sets: `scripts/mutations/updater.py` (51 mutations over the
+in-app updater, all red on 2026-11-30) and `scripts/mutations/popover-refresh.py`
+(5 mutations: opening the popover must never poll, the refresh button must;
+all red on 2026-11-30 — run `--check` whenever you edit `showPopover`, the
+hover handlers, or `onRefresh` in `StatusItemController`). Run `--check` whenever you edit
 `Update*.swift`, `UpdateSection.swift`, or the updater lines of
 `SettingsView` / `PopoverView` - a rewrite that makes a mutation STALE is the
 moment to fix it, while you still know what the line became.
@@ -41,9 +44,23 @@ moment to fix it, while you still know what the line became.
 It edits tracked source in place, so:
 
 - **It refuses to start on dirty files** (only the ones the set touches).
-  Commit or stash first - the operator commits; ask, or work the mutations
-  into a moment when the tree is clean. That is what lets it prove the
-  restore with `git diff` at the end.
+  That is what lets it prove the restore with `git diff` at the end. You
+  cannot commit (the operator does all git), and your new tests are
+  uncommitted by definition, so run it in a **scratch copy with a throwaway
+  git baseline** — the operator's repo is never touched, and this is not a
+  commit to their history (used for `popover-refresh`, 2026-11-30):
+
+  ```sh
+  rm -rf /tmp/tokes-mutation-scratch && mkdir /tmp/tokes-mutation-scratch
+  rsync -a --exclude .build --exclude build --exclude .git ./ /tmp/tokes-mutation-scratch/
+  cd /tmp/tokes-mutation-scratch && git init -q && git add -A \
+    && git -c user.name=scratch -c user.email=scratch@localhost commit -qm baseline
+  python3 scripts/mutation-pass.py <set>     # from inside the scratch copy
+  rm -rf /tmp/tokes-mutation-scratch          # literal path, never a variable
+  ```
+
+  It rebuilds from nothing there (no `.build`), so the first mutation is
+  slow; a 5-mutation set took about four minutes in total.
 - **Do not build, test, or edit `Sources/` while it runs.** You would compile
   a mutant, and a red suite in your other terminal would be the mutation's.
 - **Run a full set in the background with a real timeout**: ~15 s per
