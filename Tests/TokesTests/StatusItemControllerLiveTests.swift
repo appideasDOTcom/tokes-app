@@ -215,6 +215,63 @@ final class StatusItemControllerLiveTests: XCTestCase {
         XCTAssertEqual(frame.origin.x, 1800 - 300 - 8)
     }
 
+    // MARK: Settings window placement
+
+    /// Two side-by-side displays, the secondary to the right and offset
+    /// vertically, the way a multi-monitor arrangement usually looks.
+    private let mainScreen = NSRect(x: 0, y: 0, width: 1800, height: 1000)
+    private let sideScreen = NSRect(x: 1800, y: -200, width: 2560, height: 1440)
+    private let settingsSize = NSSize(width: 460, height: 588)
+
+    func testSettingsOpensCenteredUnderTheMouse() {
+        let visible = NSRect(x: 1800, y: -200, width: 2560, height: 1415)
+        let frame = StatusItemController.settingsFrame(
+            size: settingsSize, mouse: NSPoint(x: 3000, y: 900), visibleFrame: visible)
+        XCTAssertEqual(frame.origin.x, 3000 - 230)
+        XCTAssertEqual(frame.maxY, 900)
+        XCTAssertEqual(frame.size, settingsSize)
+    }
+
+    func testSettingsOpenedFromTheMenuBarSitsBelowIt() {
+        // The pointer is on the menu bar; the window must not overlap it.
+        let visible = NSRect(x: 0, y: 0, width: 1800, height: 975)
+        let frame = StatusItemController.settingsFrame(
+            size: settingsSize, mouse: NSPoint(x: 900, y: 990), visibleFrame: visible)
+        XCTAssertEqual(frame.maxY, 975)
+        XCTAssertEqual(frame.midX, 900)
+    }
+
+    func testSettingsClampsIntoTheVisibleFrame() {
+        let visible = NSRect(x: 1800, y: -130, width: 2560, height: 1345)
+        // Bottom-left corner of the side display: pushed right and up.
+        let low = StatusItemController.settingsFrame(
+            size: settingsSize, mouse: NSPoint(x: 1810, y: -150), visibleFrame: visible)
+        XCTAssertEqual(low.minX, 1800)
+        XCTAssertEqual(low.minY, -130)
+        // Right edge: pulled left so it doesn't spill onto nothing.
+        let right = StatusItemController.settingsFrame(
+            size: settingsSize, mouse: NSPoint(x: 4350, y: 600), visibleFrame: visible)
+        XCTAssertEqual(right.maxX, 4360)
+    }
+
+    func testSettingsTallerThanTheScreenKeepsItsTitleBarVisible() {
+        let visible = NSRect(x: 0, y: 0, width: 1024, height: 500)
+        let frame = StatusItemController.settingsFrame(
+            size: NSSize(width: 1200, height: 700), mouse: NSPoint(x: 500, y: 100),
+            visibleFrame: visible)
+        XCTAssertEqual(frame.maxY, 500)
+        XCTAssertEqual(frame.minX, 0)
+    }
+
+    func testScreenContainingThePointer() {
+        let frames = [mainScreen, sideScreen]
+        XCTAssertEqual(StatusItemController.screen(containing: NSPoint(x: 100, y: 100), among: frames), 0)
+        XCTAssertEqual(StatusItemController.screen(containing: NSPoint(x: 2500, y: -100), among: frames), 1)
+        // The very top row of the side display (its menu bar) still counts.
+        XCTAssertEqual(StatusItemController.screen(containing: NSPoint(x: 2500, y: 1240), among: frames), 1)
+        XCTAssertNil(StatusItemController.screen(containing: NSPoint(x: 100, y: 1100), among: frames))
+    }
+
     func testOutsideClickDecision() {
         // Never shown; isReleasedWhenClosed defaults to true, so closing (or
         // ARC releasing a closed one) would over-release and crash.
