@@ -315,10 +315,17 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
   it), so never ask the operator to paste a key or an identity string:
 
   ```sh
+  scripts/publish.sh           # everything after the operator's tag, in one go
   scripts/release.sh           # ad-hoc zip: runs here, Gatekeeper-blocked elsewhere
   scripts/release.sh --dist    # Developer ID signed, notarized, stapled
   scripts/cask.sh --tap DIR    # stamp the cask from the PUBLISHED asset
   ```
+
+  **When the operator says "release", use the `release` skill**: tell them what
+  to tag, and after they tag run `scripts/publish.sh` — it waits for the tag's
+  CI, builds from a pristine export of the tag, notarizes, replaces the release
+  asset and stamps the cask. The operator's only steps are git ones (commit,
+  tag, push — here and in the tap); never hand back anything else.
 
   `cask.sh` downloads the release asset rather than hashing a local build, and
   refuses one that is not notarized — CI publishes an ad-hoc zip whenever its

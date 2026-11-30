@@ -12,58 +12,57 @@ and what was removed are in `retired/app-store-2026-11-30.md`.
 
 ## State of the pipeline (2026-11-30)
 
-Read this before assuming any of it has run.
-
-- **`scripts/release.sh --dist` works.** Run for 1.6.0 on 2026-11-30: the
-  Developer ID identity was discovered, Apple's notary service returned
-  `Accepted`, the ticket stapled, and `spctl` reported
-  `source=Notarized Developer ID`. The notarized app was then launched and
-  recorded a live Claude sample — so the hardened runtime does not break the
-  `/usr/bin/security` read.
-- **No notarized release is published yet.** `v1.0.0`, `v1.2.0` and `v1.4.2`
-  are ad-hoc signed (v1.4.2 has no zip at all), so `brew install` does not
-  work until 1.6.0 is tagged, its notarized zip is attached, and the tap is
-  pushed.
-- **The tap checkout's `Casks/tokes.rb` is stamped for 1.6.0 from the local
-  zip**, not from a published asset. It is correct only if that exact zip is
-  the one attached to the release; re-run `scripts/cask.sh --tap <dir>`
-  without `--zip` after publishing to stamp from what is really there.
-- **CI signs only when its five secrets exist**, and they are not set. Until
-  they are, a tag publishes an ad-hoc zip — which `scripts/cask.sh` refuses —
-  and the notarized one has to replace it by hand (below). The signing step
-  in `build.yml` has never executed.
+- **1.6.0 is released**: tag `v1.6.0`, a Developer ID signed and notarized zip
+  on the GitHub release, published by `scripts/publish.sh`'s first full run.
+  The published asset was downloaded back and matches the cask's sha256.
+- **`brew install` works once the tap carries that sha256.** The tap was
+  pushed once with an earlier, pre-release stamp; if `brew` reports a checksum
+  mismatch for 1.6.0, the tap has not been pushed since `publish.sh` re-stamped
+  it.
+- **CI signs only when its five secrets exist**, and they are not set, so CI's
+  own zip is ad-hoc and `publish.sh` replaces it. The signing step in
+  `build.yml` has never executed.
 
 ## Each release
 
+The operator commits, tags and pushes; `scripts/publish.sh` does everything
+else. (For an agent, the `release` skill in `.claude/skills/` is this
+procedure with the checks around it.)
+
 1. Set `CFBundleShortVersionString` in `scripts/Info.plist` (see *Version
-   numbering* — release versions are even).
-2. Run the end-to-end smoke once, deliberately; it steals focus while it runs:
+   numbering* — release versions are even) and bump `CFBundleVersion`.
+2. Optionally run the end-to-end smoke; it steals focus while it runs:
 
    ```sh
    scripts/e2e-smoke.sh                 # real status item -> popover -> close
    ```
 
-3. Commit, tag `v<version>`, push the tag. `.github/workflows/build.yml` runs
-   the tests, builds the zip, and publishes it to the `v<version>` release
-   with its sha256 in the notes.
+3. **Operator:** commit, push, then `git tag v<version> && git push origin
+   v<version>`. The tag triggers `.github/workflows/build.yml`: tests, then a
+   `v<version>` GitHub release with a zip attached.
    **Don't create the release by hand first.** The workflow reuses an existing
    release and replaces its assets (`gh release upload --clobber`), but v1.4.2
    was created manually before the old workflow ran, which failed on "already
    exists" and left that release with no zip.
-4. Stamp the cask from the published asset and push the tap:
+4. Run the rest:
 
    ```sh
-   scripts/cask.sh --tap /path/to/homebrew-tap      # or TOKES_TAP_DIR=...
+   scripts/publish.sh
    ```
 
-   It downloads the zip from the URL the cask will carry — so the sha256 is of
-   the bytes `brew` will fetch, not of a local build — checks that it is
-   notarized and stapled and holds the version in `Info.plist`, then writes
-   `Casks/tokes.rb` from `packaging/homebrew/tokes.rb`. It does not commit.
+   It refuses unless the tag exists locally and on the remote at the same
+   commit; waits for the tag's CI run and requires it to pass; builds from a
+   **pristine export of the tag** (so a dirty or newer working tree never
+   reaches the release), signs, notarizes and staples; replaces the release's
+   zip and rewrites its notes with the sha256; then downloads the published
+   asset back and stamps `Casks/tokes.rb` in the tap from
+   `packaging/homebrew/tokes.rb`. The tap path comes from `TOKES_TAP_DIR` in
+   `packaging/appstore/asc-credentials.env`. Safe to re-run.
    **Edit the cask in the template, never in the tap**: the next stamp
    overwrites the tap's copy.
-5. Update `product.facts` and `docs/marketing-facts.md` if this release is the
-   one that makes an install path start working (`FOLLOW-UPS.md`).
+5. **Operator:** commit and push the tap.
+6. Update `product.facts` and `docs/marketing-facts.md` if this release
+   changes what copy may claim (`FOLLOW-UPS.md`).
 
 ## Signing and notarization
 
@@ -91,12 +90,12 @@ To have CI produce the notarized zip on a tag, add five repository secrets:
 | `ASC_KEY_ID`, `ASC_ISSUER_ID` | the API key's identifiers |
 | `ASC_P8` | the full text of the `.p8` file |
 
-Without them — and always on `develop` and pull requests — CI builds ad-hoc.
-The release notes say which kind a build is. If the secrets are never added,
-the alternative is to run `scripts/release.sh --dist` locally *after* the tag's
-CI run has finished and replace the asset with
-`gh release upload v<version> build/Tokes-<version>.zip --clobber`; uploading
-before CI finishes loses, because CI clobbers the asset with its own.
+Without them — and always on `develop` and pull requests — CI builds ad-hoc,
+and `scripts/publish.sh` replaces that zip with a locally notarized one after
+the tag's run has finished. The order matters and is why the script waits:
+uploading before CI finishes loses, because CI clobbers the asset with its own.
+With the secrets, CI's zip is already notarized and `publish.sh` simply
+replaces it with an equivalent one.
 
 **The Developer ID private key exists only where it was generated.** Keep the
 exported `.p12` somewhere safe: losing the keychain without it means

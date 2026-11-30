@@ -5,8 +5,8 @@ looks like, so it can be picked up cold. Anything that closed has moved to
 `retired/` or into the doc that describes current behaviour — this file is not
 a history.
 
-**Status, 2026-11-30:** repo is **1.6.0 / `CFBundleVersion` 8**, built,
-notarized and verified locally but not tagged or published. The Mac App Store
+**Status, 2026-11-30:** **1.6.0 / `CFBundleVersion` 8 is released** — tagged,
+notarized, and attached to the GitHub release by `scripts/publish.sh`. The Mac App Store
 build was retired today and distribution is Homebrew-only
 (`retired/app-store-2026-11-30.md`); Claude has one credential source, Claude
 Code's own sign-in (`CREDENTIALS.md`). Suite green at **347**, one
@@ -14,24 +14,17 @@ configuration.
 
 ---
 
-## Before the first Homebrew release
+## After the first Homebrew release
 
-- [ ] **Publish 1.6.0.** The notarized zip exists locally
-      (`build/Tokes-1.6.0.zip`, sha256 `5c65b8d8…4667`, built from the
-      uncommitted tree — commit before tagging, and rebuild if the source
-      changes first). In order: commit and push; tag `v1.6.0` and push the
-      tag; **wait for the tag's CI run to finish** (it attaches its own ad-hoc
-      zip); replace it with
-      `gh release upload v1.6.0 build/Tokes-1.6.0.zip --clobber`; run
-      `scripts/cask.sh --tap <dir>` with no `--zip`, which re-stamps the cask
-      from the published asset and proves the two match; push the tap. Done
-      when `brew install --cask appideasDOTcom/tap/tokes` works on a Mac that
-      has never seen Tokes.
+- [ ] **Confirm the install from a Mac that has never seen Tokes**:
+      `brew install --cask appideasDOTcom/tap/tokes`. The release asset and the
+      stamped cask agree (sha256 `dcebb690…921e`, verified by download), so this
+      needs only the tap pushed with that stamp.
 
 - [ ] **Decide whether CI should build the notarized zip.** Adding the five
-      secrets listed in `RELEASING.md` makes a tag push publish a notarized
-      zip by itself and removes the wait-then-clobber step above. The signing
-      step in `build.yml` has never executed with secrets present.
+      secrets listed in `RELEASING.md` makes CI's own zip notarized. Optional:
+      `scripts/publish.sh` replaces CI's zip with a locally notarized one
+      either way. The signing step in `build.yml` has never executed.
 
 - [ ] **Release notes must tell 1.4.x users two things** Tokes cannot do for
       them: remove the `SessionStart`/`Stop` hook entries from
