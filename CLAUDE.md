@@ -102,23 +102,15 @@ Hard-won gotchas from building this app. Read before debugging UI or logging iss
   reads it as part of the name, and `set -u` aborts — stay ASCII in scripts), and
   `plutil -extract`, which reads dots as keypath separators and so can never find a
   dotted key — use PlistBuddy.
-- **CI is one workflow, `.github/workflows/build.yml`, and builds are release
-  assets, not Actions artifacts** (company convention, ported 2026-11-01 from
-  `e3-pc-unifier`): every push to `main`, `v*` tag and manual run publishes
-  `Tokes-<version>.zip` to a `build-<run>` pre-release, or to the real
-  `v<version>` release on a tag; `develop` pushes and PRs only test. Published zips
-  are Developer ID signed and notarized only when five repository secrets exist
-  (`docs/RELEASING.md`); otherwise they are ad-hoc, and the release notes say which.
-  Publishing
-  is `view || create` then `upload --clobber`, because **v1.4.2's release was
-  created by hand before the tag workflow ran**, `gh release create` failed on
-  "already exists", and that release still has no zip. Never pre-create a
-  release. To check a workflow change without pushing: this Mac has no
-  `actionlint` or PyYAML — parse with `ruby -ryaml` (the `on:` key lands at
-  `d[true]`, not `d["on"]`), and run `scripts/check-publish-step.sh`, which extracts the publish block and
-  runs it against a stub `gh` for the new / already-exists / race / branch /
-  no-zip cases, asserting each publishing case ends with one `release edit`
-  carrying the uploaded zip's sha256 (the reuse path once left the notes stale).
+- **CI only runs the tests** — `.github/workflows/test.yml`, on pushes to `main` /
+  `develop` and on pull requests. It builds nothing, publishes nothing and has no tag
+  trigger (changed after 1.6.0, 2026-11-30). It used to attach an ad-hoc zip to a
+  GitHub release on every `main` push and every tag; nobody could install those,
+  `publish.sh` had to wait for the tag's run and overwrite its zip, and a re-pushed tag
+  would overwrite the notarized one. **Releases are made on this Mac by
+  `scripts/publish.sh`**, which creates the `v<version>` release itself. To check a
+  workflow change without pushing: this Mac has no `actionlint` or PyYAML — parse with
+  `ruby -ryaml` (the `on:` key lands at `d[true]`, not `d["on"]`).
 - **`grep -r` across this repo silently skips `docs/.private/`.** The shell's
   `grep` is a wrapper around `ugrep --ignore-files`, which honours `.gitignore`
   — and `docs/.private/` is git-ignored. So a repo-wide search for a stale
@@ -327,10 +319,13 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
   ```
 
   **When the operator says "release", use the `release` skill**: tell them what
-  to tag, and after they tag run `scripts/publish.sh` — it waits for the tag's
-  CI, builds from a pristine export of the tag, notarizes, replaces the release
-  asset and stamps the cask. The operator's only steps are git ones (commit,
-  tag, push — here and in the tap); never hand back anything else.
+  to tag, and after they tag run `scripts/publish.sh` — it tests and builds a
+  pristine export of the tag, notarizes, creates the GitHub release with the zip
+  and stamps the cask. The operator's only steps are git ones (commit, tag,
+  push — here and in the tap); never hand back anything else. `publish.sh
+  --check` runs the tag checks and the test gate and publishes nothing; a plain
+  run refuses a version that is already out, because re-publishing changes the
+  sha256 under a cask that is already pushed (`--force` overrides).
 
   Two traps from the 1.6.0 release, both of which looked like a broken cask:
   - **Homebrew 7 refuses a cask from an untrusted third-party tap**, and only
@@ -345,10 +340,10 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
     real tap only through `publish.sh`, and push it only after that finishes.
 
   `cask.sh` downloads the release asset rather than hashing a local build, and
-  refuses one that is not notarized — CI publishes an ad-hoc zip whenever its
-  signing secrets are absent, and that check is what keeps it out of the tap.
+  refuses one that is not notarized, so an ad-hoc zip can never reach the tap.
   Edit the cask in `packaging/homebrew/tokes.rb`, never in the tap: stamping
   overwrites the tap's copy. Version numbers follow the even/odd convention in
   `docs/RELEASING.md` — an odd minor or patch is never published. **`--dist`
   ran clean on 2026-11-30 (1.6.0: `source=Notarized Developer ID`, and the notarized
-  app polled live Claude data); the CI signing step has still never executed.**
+  app polled live Claude data). `publish.sh`'s create-the-release branch is new since
+  then and first runs for real on the next release.**

@@ -1,0 +1,41 @@
+# Runs the test suite on every push to main or develop and on every pull
+# request. That is all CI does.
+#
+# It deliberately builds and publishes nothing. A release is made on the
+# operator's Mac by scripts/publish.sh, because the only zip worth publishing
+# is Developer ID signed and notarized, and the signing key lives in that
+# keychain. Until 1.6.0 this workflow also built an ad-hoc zip and attached it
+# to a GitHub release ("build-<run>" pre-releases on main, the real release on
+# a tag); nobody could install those, publish.sh had to wait for the tag's run
+# and then overwrite its zip, and a re-pushed tag would overwrite the notarized
+# one. docs/RELEASING.md has the current flow.
+#
+# No tag trigger: the tagged commit has already been tested as a branch push,
+# and publish.sh runs the suite again on a clean export of the tag before it
+# builds.
+name: test
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch makes an in-flight run irrelevant.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # macos-26 (Xcode 26+) is required: IconPipelineTests compiles the Icon
+    # Composer package, and only Xcode 26's actool can compile a .icon.
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run tests
+        run: ./scripts/test.sh

@@ -5,15 +5,15 @@
 #   scripts/cask.sh --tap DIR --zip build/Tokes-1.6.0.zip   # preview, pre-publish
 #
 # By default the zip is DOWNLOADED from the URL the cask will carry, so the
-# sha256 is of the bytes `brew install` will actually fetch — not of a local
-# build that may differ from what CI attached. --zip stamps from a local file
-# instead, to preview the cask before the release exists.
+# sha256 is of the bytes `brew install` will actually fetch - not of a local
+# build, which never has the same sha256 as the published one. --zip stamps
+# from a local file instead; use it only into a scratch directory, to preview.
+# A --zip stamp written into the real tap was once committed and pushed, and
+# the tap then named a checksum no published file had.
 #
 # It refuses a zip that is not notarized and stapled. An ad-hoc build installs
 # and then Gatekeeper refuses to open it, which is the worst place for a user
-# to find out; a cask must never point at one. (CI publishes an ad-hoc zip
-# whenever the signing secrets are absent — this check is what keeps that zip
-# out of the tap.)
+# to find out; a cask must never point at one.
 #
 # Writes Casks/tokes.rb in the tap from packaging/homebrew/tokes.rb. It does
 # not commit or push; that is the operator's.

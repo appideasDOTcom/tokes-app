@@ -23,10 +23,11 @@ configuration.
       notarized. Not done: an actual install and first launch from
       `/Applications`.
 
-- [ ] **Decide whether CI should build the notarized zip.** Adding the five
-      secrets listed in `RELEASING.md` makes CI's own zip notarized. Optional:
-      `scripts/publish.sh` replaces CI's zip with a locally notarized one
-      either way. The signing step in `build.yml` has never executed.
+- [ ] **`publish.sh`'s create-the-release branch is unexercised.** CI stopped
+      publishing after 1.6.0, so the next release is the first where
+      `publish.sh` runs `gh release create --verify-tag` itself. Everything
+      before that point was run with `--check`. Watch that step on the next
+      release; the fix, if it fails, is in the script, not a hand-made release.
 
 - [ ] **Release notes must tell 1.4.x users two things** Tokes cannot do for
       them: remove the `SessionStart`/`Stop` hook entries from

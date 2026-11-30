@@ -1,6 +1,6 @@
 ---
 name: release
-description: Ship a Tokes release to Homebrew. Use when the operator says "release" (or "cut a release", "ship it", "publish"), or reports that they have pushed a version tag. First tells the operator exactly what to commit and tag; after they tag, runs the whole publish pipeline (wait for CI, sign, notarize, attach to the GitHub release, stamp the cask) with no further input.
+description: Ship a Tokes release to Homebrew. Use when the operator says "release" (or "cut a release", "ship it", "publish"), or reports that they have pushed a version tag. First tells the operator exactly what to commit and tag; after they tag, runs the whole publish pipeline (test, sign, notarize, create the GitHub release, stamp the cask) with no further input.
 ---
 
 # Releasing Tokes
@@ -47,19 +47,29 @@ Do not start phase 2 until they say the tag is pushed.
 
 ## Phase 2 — the operator said the tag is pushed
 
-Run one command, in the background (it waits on CI and on Apple's notary
-service — typically 10 to 15 minutes in total):
+Run one command, in the background (a universal build plus Apple's notary
+service — typically 5 to 10 minutes):
 
 ```sh
 scripts/publish.sh > /tmp/tokes-publish.log 2>&1
 ```
 
-It checks the tag, waits for the tag's CI run and requires it to pass, builds
-from a pristine export of the tag, signs with the Developer ID identity in the
-keychain, notarizes, replaces the release asset, rewrites the release notes
-with the sha256, then downloads the published asset back and stamps
-`Casks/tokes.rb` in the tap checkout. It needs no arguments: the tap path and
-the notarization key come from `packaging/appstore/asc-credentials.env`.
+It checks the tag (local, on the remote, same commit, not already published),
+exports it to a scratch directory, runs the test suite there, builds from that
+same export, signs with the Developer ID identity in the keychain, notarizes,
+creates the `v<version>` GitHub release with the zip and its sha256 in the
+notes, then downloads the published asset back and stamps `Casks/tokes.rb` in
+the tap checkout. It needs no arguments: the tap path and the notarization key
+come from `packaging/appstore/asc-credentials.env`.
+
+**CI is not part of this.** It runs the tests on branch pushes and pull
+requests and nothing else; no workflow fires on the tag and nothing on GitHub
+creates the release. Do not wait for a run, and do not create the release by
+hand — `publish.sh` does it.
+
+`scripts/publish.sh --check` runs the tag checks and the test gate and stops,
+publishing nothing. Use it when you want to know a tag is good before
+committing ten minutes to it.
 
 macOS may show a keychain prompt for `codesign` — if the run stalls at the
 signing step, that is the first thing to tell the operator.
@@ -69,16 +79,19 @@ its cause, and none of them is fixed by retrying blindly:
 
 - *no local tag / not on the remote / points at a different commit* — the
   operator's tag step is incomplete; tell them the exact command it printed.
-- *the CI run did not pass* — nothing was published. Read the failing log
-  (`gh run view <id> --log-failed`), fix it, and the release needs a new
-  commit and a moved or new tag — the operator's call which.
+- *already published* — that version is out. Re-publishing it changes the
+  sha256 under a cask that is already pushed, so the answer is almost always a
+  new version, not `--force`. Use `--force` only when the operator has asked
+  to replace a release, and tell them the tap must be pushed again afterwards.
+- *the test suite failed* — nothing was built. The failing tests are printed.
+  Fix them; the release then needs a new commit and a moved or new tag — the
+  operator's call which.
 - *release.sh --dist failed* — nothing was uploaded. The log tail is printed.
-- *published asset does not match* — the upload happened but the download
-  does not agree. Do not let the tap be pushed. Re-run once (CDN lag); if it
-  persists, compare `gh release view v<version> --json assets` with the local
-  zip.
-
-It is safe to re-run after fixing the cause: every step replaces, none appends.
+- *published asset does not match* — the release was created but the download
+  does not agree. Do not let the tap be pushed. Check
+  `gh release view v<version> --json assets` against the local zip; if the
+  asset is right and only the download lagged, `scripts/cask.sh --tap <dir>`
+  alone finishes the job.
 
 ## Phase 3 — report, and the one thing left
 
@@ -121,7 +134,13 @@ by a short name.
   preview stamp was committed and pushed, and the tap pointed at a checksum
   no published file had until it was pushed again.
 - **Tell the operator to push the tap only after `publish.sh` has finished.**
-  Between the tag's CI run and the upload, the release holds CI's ad-hoc zip.
+  Until then the cask in their checkout is the previous version's.
+- **Nothing on GitHub rewrites a release any more.** CI used to attach an
+  ad-hoc zip on every tag and a `build-<run>` pre-release on every `main`
+  push, which is why 1.6.0's publish had to wait for a run and overwrite its
+  zip. CI is tests-only now, so merging, re-running a workflow, or re-pushing a
+  tag leaves a published release alone. The one thing that can still change a
+  published zip is `publish.sh --force`.
 - **The scripts that build the release are the tag's own**, because the build
   runs in a `git archive` export. A fix to `release.sh` or `build.sh` made
   after tagging does not apply until it is committed and the tag moves.
