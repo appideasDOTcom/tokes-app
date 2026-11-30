@@ -344,14 +344,20 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
 - **A snapshot's `fetchedAt` is the age of the *oldest* data it holds**, not the
   time of the tick — a Copilot-only success carrying hour-old Claude limits
   forward must not read "Updated just now".
-- **`refreshIfStale` needs its own rate floor, not just that `fetchedAt`.** Data
-  age answers "is this stale?", never "should I ask again?", and the two diverge
-  permanently once a provider is stuck failing: `fetchedAt` pins to its last
-  success, so the staleness test is true forever. The popover opens on **hover**
-  (0.15 s dwell), so before the floor every brush past the menu bar was a poll
-  against the endpoint whose 429s `backoffDelay` exists to absorb. The floor is
-  measured from the last poll *let through*, so suppressed openings never push
-  the next retry out.
+- **Opening the popover never polls** — not on hover, not on click (1.6.2;
+  operator, 2026-11-30, reversing the old refresh-if-stale-on-open). The popover
+  opens on a 0.15 s **hover** dwell, so any poll on the way up turns ordinary
+  menu bar use into off-schedule requests, and even with a 30 s rate floor
+  (`refreshIfStale`, deleted) that ran the usage endpoint into 429s more often
+  than not. Data arrives on the timer, at launch, on wake, on a credentials or
+  Copilot-toggle change, and off schedule **only** from the popover's refresh
+  button or *Refresh Now* in the right-click menu. Don't add a "just refresh if
+  it's very stale" on open — that is the design that was removed. Pinned by
+  `StatusItemControllerLiveTests` (hover driven for real with
+  `StatusItemController.presentPopover` stubbed, so no window appears) and the
+  committed set `scripts/mutation-pass.py popover-refresh` (5 of 5 red). In the
+  real app, debug logging writes `polling` per poll and `showing popover` per
+  opening, so the log shows the two never coincide.
 - **A percent is clamped once, in `UsageLimit.init`** — never in a renderer.
   Each display used to decide for itself, so `makeIcon` clamped its bar heights
   while the title and `PopoverView` printed the raw figure: one server answer of

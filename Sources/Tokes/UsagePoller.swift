@@ -55,9 +55,6 @@ final class UsagePoller {
     /// provider's stale limits forward can be stamped with the age of the
     /// oldest data it actually contains — see `tick()`.
     private var lastFetch: [UsageProvider: Date] = [:]
-    /// When `refreshIfStale` last let a poll through, which is not the same
-    /// question as how old the data is — see the rate floor there.
-    private var lastOpportunisticRefresh: Date?
 
     /// Test seam: the clock every deadline in this class is measured against.
     /// Replacing it is the only way to exercise a backoff window expiring
@@ -136,45 +133,15 @@ final class UsagePoller {
         refreshNow()
     }
 
-    /// Triggers an immediate poll on the main actor.
+    /// Triggers an immediate poll on the main actor. Off the timer, this is
+    /// reached only from start, wake, a credentials or Copilot-toggle change,
+    /// and an explicit user refresh — never from opening the popover (see
+    /// `StatusItemController.showPopover`). A Claude 429 backoff still holds
+    /// across a user refresh: `tick()` skips Claude until the window passes.
     func refreshNow() {
         Task { @MainActor in
             await self.tick()
         }
-    }
-
-    /// Refresh if the current snapshot is stale (used when the popover opens).
-    /// Called from the main thread; returns whether a refresh was triggered.
-    @discardableResult
-    func refreshIfStale(olderThan seconds: TimeInterval = 30) -> Bool {
-        // No opportunistic refreshes during a 429 backoff.
-        if let until = claudeBackoffUntil, now() < until {
-            return false
-        }
-        // Data age answers "is this stale?"; it does not answer "should I ask
-        // again?". The two agree until a provider gets stuck failing, and then
-        // they diverge for good: `fetchedAt` is the age of the *oldest* data in
-        // the snapshot, so a Copilot token that expired an hour ago pins it
-        // there permanently and the staleness test below is true forever. The
-        // popover opens on *hover* (0.15 s dwell — StatusItemController), so
-        // without this floor every brush past the menu bar becomes a poll, with
-        // no limit, against the endpoint whose 429s `backoffDelay` exists to
-        // absorb. The floor is the same interval, measured from the last poll
-        // this function actually let through rather than from the data.
-        if let last = lastOpportunisticRefresh,
-           now().timeIntervalSince(last) < seconds {
-            return false
-        }
-        // Still stale-gated, so opening the popover on fresh data costs nothing.
-        // A provider outage means every *eligible* opening retries — the intent
-        // is unchanged, the rate is bounded.
-        if let fetchedAt = state.snapshot?.fetchedAt,
-           now().timeIntervalSince(fetchedAt) <= seconds {
-            return false
-        }
-        lastOpportunisticRefresh = now()
-        refreshNow()
-        return true
     }
 
     /// (Re)creates the repeating poll timer at the configured interval.
@@ -215,6 +182,9 @@ final class UsagePoller {
         guard !inFlight else { return }
         inFlight = true
         defer { inFlight = false }
+        // One line per poll, so the debug log can show *when* Tokes asked —
+        // e.g. that opening the popover (logged as "showing popover") never does.
+        DebugLog.log("Tokes: polling")
 
         async let claudeTask = claudeResult()
         async let copilotTask = copilotResult(enabled: copilotEnabled)

@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 
 @testable import Tokes
@@ -7,8 +8,11 @@ import XCTest
 /// and defaults subscriptions redrawing the actual button, hover scheduling,
 /// and the context menu's wiring.
 ///
+/// The popover open path is driven with `presentPopover` stubbed, so
+/// everything `showPopover` does except putting a window on screen runs.
+///
 /// Deliberately out of bounds, because each would raise a window or steal
-/// focus from a parallel session: showing the popover, statusButtonClicked
+/// focus from a parallel session: really showing the popover, statusButtonClicked
 /// (activates the app), openSettings (orders a window front), and the
 /// click monitors (need real out-of-process events).
 final class StatusItemControllerLiveTests: XCTestCase {
@@ -161,6 +165,53 @@ final class StatusItemControllerLiveTests: XCTestCase {
             spin(0.05)
             XCTAssertEqual(popoverWindows(), 0)
         }
+    }
+
+    // MARK: - Opening the popover never polls
+
+    /// Replaces the on-screen presentation with a counter, so the hover path
+    /// runs for real without raising a window.
+    private func stubPresentation(_ c: StatusItemController) -> () -> Int {
+        var presented = 0
+        c.presentPopover = { _, _ in presented += 1 }
+        return { presented }
+    }
+
+    /// The popover opens on a 0.15 s hover dwell, and it used to refresh stale
+    /// data on the way up — so ordinary use of the menu bar was a stream of
+    /// off-schedule polls that ran the usage endpoint into its 429s. The
+    /// operator ruled on 2026-11-30 that only the refresh button polls off
+    /// schedule. Both shapes the old code polled on are covered: nothing
+    /// fetched yet, and a snapshot an hour old (what a stuck provider pins
+    /// `fetchedAt` to). Each opening is confirmed to have happened, so the
+    /// zero cannot come from a hover that never reached `showPopover`.
+    func testOpeningThePopoverOnHoverNeverPolls() throws {
+        let c = try makeController()
+        let presented = stubPresentation(c)
+
+        XCTAssertNil(state.snapshot)
+        c.mouseEntered(with: NSEvent())
+        XCTAssertTrue(settle { presented() == 1 }, "the hover never opened the popover")
+
+        state.snapshot = TestFixtures.snapshot(percents: ["session": 1],
+                                               fetchedAt: Date().addingTimeInterval(-3600))
+        for opening in 2...4 {
+            c.mouseEntered(with: NSEvent())
+            XCTAssertTrue(settle { presented() == opening }, "opening \(opening) never happened")
+        }
+        // Long enough for a poll the openings scheduled to reach the client:
+        // `refreshNow` hops through a main-actor Task, which this spin runs.
+        spin(0.3)
+        XCTAssertEqual(client.fetchCount, 0)
+    }
+
+    /// The other half of the ruling: the popover's refresh button is the way
+    /// to ask off schedule, and it must still reach the network.
+    func testThePopoverRefreshButtonPolls() throws {
+        let c = try makeController()
+        let hosted = try XCTUnwrap(c.popover.contentViewController as? NSHostingController<PopoverView>)
+        hosted.rootView.onRefresh()
+        XCTAssertTrue(settle { self.client.fetchCount == 1 })
     }
 
     // MARK: - Context menu

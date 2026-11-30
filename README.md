@@ -174,7 +174,7 @@ code, polling, token rotation persisted before use, and a dead session surfacing
 "not connected"), credential parsing/caching for both Claude Code
 and Copilot config files plus Tokes' own keychain items (a test-only service, never the
 real one — including `SettingsView`, whose `onAppear` reads that slot on every render
-and is pointed at the test service for exactly that reason), poller behavior (retry-on-401, 429 backoff, staleness gating, in-flight
+and is pointed at the test service for exactly that reason), poller behavior (retry-on-401, 429 backoff, in-flight
 coalescing, dual-provider merging with stale carry-forward — via injected mocks), the
 menu bar icon (including rasterized pixel checks of severity colors and the provider
 divider), chart downsampling, settings defaults, hosting-controller smoke tests of
@@ -199,7 +199,8 @@ is tested for real via ViewInspector (a test-only dependency): Settings' toggles
 buttons, and `onChange` handlers are driven against the live view hosted in a
 windowless controller, and the status item controller is exercised against a
 real `NSStatusItem` — subscriptions redrawing the actual button, hover
-scheduling proven never to show a popover, and the context menu wired to a real
+scheduling proven never to show a popover, opening the popover proven never to
+poll (only its refresh button does), and the context menu wired to a real
 poll. Tests touch no live credentials and make no network calls; every class
 uses a UUID in its `UserDefaults` suite name, but the suite is still not safe
 under `swift test --parallel` — the keychain test service and the standard

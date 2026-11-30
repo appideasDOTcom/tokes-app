@@ -22,6 +22,13 @@ exception to the even/odd rule; a small maintenance release follows as 1.6.2.
 Suite green at **433** (347 at 1.6.0); a mutation pass over the updater's
 checks left no survivor (51 of 51 turned a test red).
 
+**1.6.2 / `CFBundleVersion` 10 is the maintenance release, prepared
+2026-11-30, not yet tagged:** opening the popover (hover or click) no longer
+polls; only the refresh button and *Refresh Now* poll off schedule. Its other
+job is the first real-world run of the in-app updater (1.6.1 -> 1.6.2, below).
+Suite green at **432** (three `refreshIfStale` tests deleted with it, two
+added); `scripts/mutation-pass.py popover-refresh` 5 of 5 red.
+
 ---
 
 ## The in-app updater (1.6.1)
@@ -44,6 +51,13 @@ checks left no survivor (51 of 51 turned a test red).
       things the scratch-directory e2e cannot: the swap works in
       `/Applications` on a Homebrew-installed, quarantined bundle, and
       *Launch at login* still points at the app afterwards.
+      Then confirm 1.6.2's own fix in the real app, which no agent shell can
+      (no Accessibility permission to hover): `defaults write
+      ~/Library/Preferences/com.appideas.tokes debugLogging -bool true`, relaunch,
+      hover and click the item a dozen times over a couple of minutes, and read
+      `/tmp/tokes-debug.log` — every `showing popover` line, and a `polling`
+      line only at the refresh interval (plus one per refresh-button press).
+      Delete the key afterwards by that same explicit path.
 
 - [ ] **A standard (non-admin) user cannot self-update a copy in
       `/Applications`.** They are told an administrator must install it, which
