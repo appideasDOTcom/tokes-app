@@ -9,8 +9,8 @@ the session-limit toggle (§2, §4, first-run defaults) and the menu bar strip
 (§4). Claims outside those areas were not re-read and still cite the 1.4.2
 source.
 
-**Rewritten on 2026-11-30 for the 1.6.0 working tree — not yet a commit, so no
-SHA to cite; move this line to the commit once it exists.** That change retired
+**Rewritten on 2026-11-30 against commit `da8e109` — the `v1.6.0` tag
+(marketing version **1.6.0**, `CFBundleVersion` **8**).** That change retired
 the Mac App Store build and the Claude import/export path: §1, §5 (Settings),
 §6, §7, §8, §9 and §10 item 4 were all re-derived from the source as it stands.
 **Anything a consumer built on the old §6 — "the user is the actor", "Tokes

@@ -5,6 +5,11 @@ Hard-won gotchas from building this app. Read before debugging UI or logging iss
 - **macOS 26 mispositions status item popovers** (top edge above the screen). Tokes
   repositions the popover window explicitly after `show()` — see
   `StatusItemController.repositionPopoverWindow()`.
+- **Settings opens under the mouse pointer, on the pointer's display** — not centered
+  on the main screen, which sent multi-monitor users hunting for it. See
+  `StatusItemController.placeUnderMouse` / `settingsFrame`: top-centre at the pointer,
+  clamped to that screen's visible frame, and left alone if it is already showing on
+  the pointer's display. Don't "tidy" it back to `window.center()`.
 - **Popover buttons in an inactive accessory app swallow the first click.** SwiftUI's
   internal hit-test views don't accept first mouse, so Tokes activates the app when the
   pointer enters the popover (and on click-to-pin), then hands focus back on close.
@@ -326,6 +331,18 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
   CI, builds from a pristine export of the tag, notarizes, replaces the release
   asset and stamps the cask. The operator's only steps are git ones (commit,
   tag, push — here and in the tap); never hand back anything else.
+
+  Two traps from the 1.6.0 release, both of which looked like a broken cask:
+  - **Homebrew 7 refuses a cask from an untrusted third-party tap**, and only
+    `install` / `reinstall` / `upgrade` given the full `appideasDOTcom/tap/tokes`
+    name grant the trust. So `brew fetch` and `brew info` fail on a Mac that has
+    never installed it — don't use them to verify a release (compare the tap's
+    sha256 with the release asset's `digest` instead), and never publish the
+    install command in the `brew tap` + short-name form.
+  - **A rebuild never reproduces an earlier build's sha256.** The tap was once
+    stamped from a local preview zip and pushed; `publish.sh` then rebuilt from
+    the tag and the pushed cask named a checksum no published file had. Stamp the
+    real tap only through `publish.sh`, and push it only after that finishes.
 
   `cask.sh` downloads the release asset rather than hashing a local build, and
   refuses one that is not notarized — CI publishes an ad-hoc zip whenever its

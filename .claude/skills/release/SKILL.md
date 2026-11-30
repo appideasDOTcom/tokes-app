@@ -85,14 +85,47 @@ It is safe to re-run after fixing the cause: every step replaces, none appends.
 When it succeeds, verify rather than trust the exit code:
 
 - `gh release view v<version> -R appideasDOTcom/tokes-app --json assets,body`
-  shows one zip and notes carrying the sha256 that is in the tap's
-  `Casks/tokes.rb`.
+  shows one zip whose `digest` is the sha256 in the tap's `Casks/tokes.rb`,
+  and notes carrying the same value.
 - `brew style <tap>/Casks/tokes.rb` is clean.
 
 Then tell the operator, briefly: the release URL, that the cask is stamped,
 and that **the one remaining step is theirs — commit and push the tap**
-(`Casks/tokes.rb`). `brew install --cask appideasDOTcom/tap/tokes` works once
-that push lands; offer to confirm it with `brew fetch --cask` afterwards.
+(`Casks/tokes.rb`).
+
+After they say the tap is pushed, confirm what GitHub is serving — this is the
+check that works on any Mac:
+
+```sh
+gh api repos/appideasDOTcom/homebrew-tap/contents/Casks/tokes.rb --jq .content \
+  | base64 --decode | grep -E '^  (version|sha256)'
+```
+
+and compare it with the asset digest above. **Do not reach for `brew fetch` or
+`brew info` as the check**: on Homebrew 7 they refuse a cask from a tap the
+machine has not trusted ("Refusing to load cask … from untrusted tap"), which
+reads like a broken cask and is not one. Only `install` / `reinstall` /
+`upgrade` with the full `appideasDOTcom/tap/tokes` name grant that trust — and
+`brew install --dry-run` grants it too, writing to the operator's
+`~/.homebrew/trust.json`, so don't run that uninvited either.
+
+The install command to give anyone is exactly
+`brew install --cask appideasDOTcom/tap/tokes` — never a `brew tap` followed
+by a short name.
+
+## Three things the first release taught
+
+- **Never stamp the real tap from a local zip.** `scripts/cask.sh --zip` is
+  for previewing into a scratch directory. `publish.sh` rebuilds from the tag,
+  and a rebuild never has the sha256 of an earlier local build — on 1.6.0 a
+  preview stamp was committed and pushed, and the tap pointed at a checksum
+  no published file had until it was pushed again.
+- **Tell the operator to push the tap only after `publish.sh` has finished.**
+  Between the tag's CI run and the upload, the release holds CI's ad-hoc zip.
+- **The scripts that build the release are the tag's own**, because the build
+  runs in a `git archive` export. A fix to `release.sh` or `build.sh` made
+  after tagging does not apply until it is committed and the tag moves.
+  (`publish.sh` and `cask.sh` themselves run from the working tree.)
 
 Finally, the paperwork that outlives the release, in the same pass:
 
