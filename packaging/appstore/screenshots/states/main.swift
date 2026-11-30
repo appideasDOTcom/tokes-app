@@ -1,20 +1,20 @@
 import AppKit
 import SwiftUI
 
-// Raw material for the App Store store frames — NOT finished screenshots.
+// Raw material for marketing frames — NOT finished screenshots.
 //
-//     scripts/screenshots.sh --states     ->  build/appstore/states/
+//     scripts/screenshots.sh     ->  build/appstore/states/
 //
-// The designer composites the final 2880x1800 frames; this renders the app
-// states they asked for, in light and dark, and nothing else. Deliberately
-// different from main.swift in three ways:
+// The designer composites finished frames from these; this renders the app
+// states they asked for, in light and dark, and nothing else. (It was written
+// for the Mac App Store listing, retired 2026-11-30; the directory names still
+// say "appstore" because the designer's pipeline reads those paths.) Three
+// properties are deliberate:
 //
 //   * No canvas, no gradient, no headline copy. Each file is the app artefact
 //     alone, so it can be placed rather than cropped out of a composition.
-//   * ALPHA IS PRESERVED. main.swift's output is a finished frame; this output
-//     is composited by the designer, and the transparency is what lets them do
-//     it. Do not "fix" this to opaque — App Store Connect's no-alpha rule binds
-//     the finished frame, which is theirs, not this raw material.
+//   * ALPHA IS PRESERVED. This output is composited by the designer, and the
+//     transparency is what lets them do it. Do not "fix" this to opaque.
 //   * Strips render at STRIP_SCALE rather than 2x. StatusItemController.makeIcon
 //     returns a dynamic NSImage whose drawing handler re-executes at the
 //     destination resolution, so a scaled context re-draws the bars, radii and
@@ -376,9 +376,6 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
     // SecureField shows dots and Save Token is enabled. Lengths are realistic;
     // the values are obvious placeholders and never leave this process.
     _ = CredentialsProvider.saveManualToken(
-        "sk-ant-oat01-PLACEHOLDER-FOR-SCREENSHOTS-NOT-A-REAL-TOKEN",
-        service: SHOT_KEYCHAIN)
-    _ = CredentialsProvider.saveManualToken(
         "gho_PLACEHOLDERFORSCREENSHOTSNOTAREALTOKEN",
         service: SHOT_KEYCHAIN, account: CopilotCredentialsProvider.manualAccount)
     defaults.set(true, forKey: SettingsKeys.showScopedWeekly)
@@ -436,23 +433,21 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                         scale: POPOVER_HOSTED_SCALE),
                  "popover-both-sources-hosted-\(suffix).png")
 
-        // -- Settings, as the App Store build presents it --------------------
-        // Both credential paths the submitted build offers. The automatic
-        // readers are compiled out under -DTOKES_APP_STORE, so these two are
-        // the whole menu — that is the feature, not a degraded variant.
+        // -- Settings ------------------------------------------------------
+        // The Claude section has no controls (its one source is Claude Code's
+        // own sign-in), so the two shots differ only in the Copilot source.
+        // The file names predate that and are kept: the designer's pipeline
+        // reads them.
         //
         // Copilot stays ON. Every toggle and selection visible in a Settings
         // frame is an assertion about the state the other frames show, and the
         // hero strip carries a Copilot bar at 57%. A frame showing Copilot
         // disabled contradicts the set — the same class of error as the popover
-        // fixtures disagreeing with the strip. Each shot also pairs like with
-        // like: the manual-token frame selects the manual source on BOTH
-        // services, the imported-file frame selects the file source on both.
+        // fixtures disagreeing with the strip.
         defaults.set(true, forKey: SettingsKeys.copilotEnabled)
-        for (mode, claude, copilotSource) in [
-                ("manual-token", CredentialSource.manual, CopilotCredentialSource.manual),
-                ("imported-file", CredentialSource.importedFile, CopilotCredentialSource.importedFile)] {
-            defaults.set(claude.rawValue, forKey: SettingsKeys.credentialSource)
+        for (mode, copilotSource) in [
+                ("manual-token", CopilotCredentialSource.manual),
+                ("imported-file", CopilotCredentialSource.importedFile)] {
             defaults.set(copilotSource.rawValue, forKey: SettingsKeys.copilotCredentialSource)
             // NOT ImageRenderer. It returns a BLANK page for SettingsView — the
             // grouped Form's AppKit-backed controls (SecureField, Toggle,
@@ -464,7 +459,7 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             writePNG(render(view, scale: SETTINGS_SCALE), "settings-\(mode)-\(suffix).png")
 
             // Same window, scrolled down. With Copilot on, Behavior and the
-            // "Tokes <version> (App Store)" footer are below the fold.
+            // "Tokes <version>" footer are below the fold.
             //
             // This one CANNOT use ImageRenderer — there is no way to scroll
             // SwiftUI content it renders — so it stays on the cacheDisplay path
@@ -480,12 +475,10 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
 
     // Tear down the harness's keychain slots and read back to prove it. A
     // cleanup that is not read back is a cleanup that silently did not happen.
-    CredentialsProvider.deleteManualToken(service: SHOT_KEYCHAIN)
     CredentialsProvider.deleteManualToken(service: SHOT_KEYCHAIN,
                                           account: CopilotCredentialsProvider.manualAccount)
     UserDefaults.standard.removePersistentDomain(forName: SHOT_BOOKMARKS)
-    let leftover = [CredentialsProvider.readManualToken(service: SHOT_KEYCHAIN),
-                    CredentialsProvider.readManualToken(
+    let leftover = [CredentialsProvider.readManualToken(
                         service: SHOT_KEYCHAIN,
                         account: CopilotCredentialsProvider.manualAccount)].compactMap { $0 }
     print(leftover.isEmpty ? "\nharness keychain slots cleared (verified empty)"

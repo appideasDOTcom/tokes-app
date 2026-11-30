@@ -10,7 +10,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         defaults.register(defaults: [
             SettingsKeys.refreshInterval: 60.0,
             SettingsKeys.menuBarLabel: MenuBarLabel.off.rawValue,
-            SettingsKeys.credentialSource: CredentialSource.defaultSource().rawValue,
             SettingsKeys.copilotEnabled: false,
             SettingsKeys.copilotCredentialSource: CopilotCredentialSource.defaultSource().rawValue,
             SettingsKeys.copilotPlan: CopilotPlan.pro.rawValue,
@@ -20,21 +19,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
     }
 
-    /// Carries the old `showLabel` toggle over to `menuBarLabel`: on became
-    /// "highest value", off became no label. Runs once — after this the legacy
-    /// key is gone.
+    /// One-time settings migrations. Each step is a no-op once it has run.
+    ///
+    /// - The old `showLabel` toggle carries over to `menuBarLabel`: on became
+    ///   "highest value", off became no label.
+    /// - The Claude source selection and imported-file bookmark from builds
+    ///   through 1.4.x are deleted. Claude has one source now, so whatever was
+    ///   selected — manual token, imported file — the user lands on Claude
+    ///   Code's own sign-in with nothing to choose.
     ///
     /// Must run *before* `registerDefaults`: `register(defaults:)` fills the
     /// registration domain, after which `object(forKey:)` returns the factory
     /// default instead of nil and "did the user ever set this?" can no longer
     /// be answered.
     static func migrateSettings(in defaults: UserDefaults = .standard) {
-        guard let wasShowing = defaults.object(forKey: SettingsKeys.legacyShowLabel) as? Bool else { return }
-        if defaults.object(forKey: SettingsKeys.menuBarLabel) == nil {
-            defaults.set(wasShowing ? MenuBarLabel.highest.rawValue : MenuBarLabel.off.rawValue,
-                         forKey: SettingsKeys.menuBarLabel)
+        if let wasShowing = defaults.object(forKey: SettingsKeys.legacyShowLabel) as? Bool {
+            if defaults.object(forKey: SettingsKeys.menuBarLabel) == nil {
+                defaults.set(wasShowing ? MenuBarLabel.highest.rawValue : MenuBarLabel.off.rawValue,
+                             forKey: SettingsKeys.menuBarLabel)
+            }
+            defaults.removeObject(forKey: SettingsKeys.legacyShowLabel)
         }
-        defaults.removeObject(forKey: SettingsKeys.legacyShowLabel)
+        defaults.removeObject(forKey: SettingsKeys.legacyCredentialSource)
+        defaults.removeObject(forKey: SettingsKeys.legacyClaudeCredentialFile)
     }
 
     /// Whether this launch is the app's first ever, decided from the
@@ -50,9 +57,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let persisted = UserDefaults.standard.persistentDomain(forName: domainName) ?? [:]
         guard (persisted[SettingsKeys.didCompleteFirstRun] as? Bool) != true else { return false }
         let priorRunEvidence = [
-            SettingsKeys.credentialSource, SettingsKeys.copilotEnabled,
+            SettingsKeys.legacyCredentialSource, SettingsKeys.copilotEnabled,
             SettingsKeys.menuBarLabel, SettingsKeys.legacyShowLabel,
-            SettingsKeys.claudeCredentialFile, SettingsKeys.copilotCredentialFile,
+            SettingsKeys.legacyClaudeCredentialFile, SettingsKeys.copilotCredentialFile,
         ]
         return !priorRunEvidence.contains { persisted[$0] != nil }
     }
@@ -64,14 +71,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Self.registerDefaults()
         UserDefaults.standard.set(true, forKey: SettingsKeys.didCompleteFirstRun)
 
-        DebugLog.log("Tokes launched — \(Distribution.current.displayName) build, "
-            + "sandboxed=\(SandboxAudit.isSandboxed)")
-        if let mismatch = SandboxAudit.mismatchDescription() {
-            // A mis-signed artifact: loud in the log rather than silently
-            // non-compliant (App Store) or silently broken (direct).
-            NSLog("Tokes: %@", mismatch)
-            DebugLog.log(mismatch)
-        }
+        // The pasted Claude token older builds could store has no reader
+        // left; don't leave it in the keychain.
+        CredentialsProvider.removeLegacyManualToken(service: CredentialsProvider.manualService)
+
+        DebugLog.log("Tokes launched")
 
         let state = AppState()
         let history = HistoryStore()
@@ -82,9 +86,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller = StatusItemController(state: state, poller: poller)
         poller.start()
 
-        // A fresh install has nothing to poll and nothing to draw — open
-        // Settings so the first thing the user sees is the way in, not a
-        // menu bar item reporting a credentials error.
+        // Open Settings on the very first launch: with Claude Code signed in
+        // it confirms there is nothing to set up, and without it the first
+        // thing the user sees is what is missing rather than a menu bar item
+        // reporting a credentials error.
         if firstRun {
             controller?.openSettings()
         }

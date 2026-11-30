@@ -13,8 +13,8 @@ enum CopilotCredentialError: LocalizedError, Equatable {
         case .manualMissing:
             return "No GitHub token configured. Paste one in Settings."
         case .sourceUnavailable:
-            return "That credential source isn't available in this build. "
-                + "Import a Copilot config file or paste a token in Settings."
+            return "That Copilot credential source has no token to read. "
+                + "Sign in with GitHub in Settings."
         }
     }
 }
@@ -25,18 +25,12 @@ enum CopilotCredentialError: LocalizedError, Equatable {
 ///   1. ~/.config/github-copilot/apps.json (current plugin versions)
 ///   2. ~/.config/github-copilot/hosts.json (older plugin versions)
 ///   3. `gh auth token` from the GitHub CLI
-///
-/// All three read stores another tool owns, so all three are compiled out of the
-/// App Store build (`Capabilities.canReadForeignCredentialStores`). What remains
-/// there is the imported-file path and the manual token.
 final class CopilotCredentialsProvider: TokenProviding {
     static let manualAccount = "copilot-token"
 
-    #if !TOKES_APP_STORE
-        /// Copilot's plugin config directory; injectable for tests.
-        var configDirectory = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/github-copilot")
-    #endif
+    /// Copilot's plugin config directory; injectable for tests.
+    var configDirectory = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".config/github-copilot")
 
     /// The Copilot config file the user imported, if any; injectable for tests.
     var importedFile = ImportedCredentialFile(
@@ -101,13 +95,7 @@ final class CopilotCredentialsProvider: TokenProviding {
         case .importedFile:
             return try Self.loadImportedToken(from: importedFile)
         case .editor:
-            #if TOKES_APP_STORE
-                // Unreachable: `CopilotCredentialSource.current()` normalizes
-                // this away, and the reader itself isn't compiled in.
-                throw CopilotCredentialError.sourceUnavailable
-            #else
-                return try loadEditorToken()
-            #endif
+            return try loadEditorToken()
         }
     }
 
@@ -120,8 +108,6 @@ final class CopilotCredentialsProvider: TokenProviding {
         }
         return token
     }
-
-    #if !TOKES_APP_STORE
 
     /// Reads the plugin config files, then falls back to the gh CLI.
     func loadEditorToken() throws -> String {
@@ -137,8 +123,6 @@ final class CopilotCredentialsProvider: TokenProviding {
         throw CopilotCredentialError.notFound
     }
 
-    #endif  // !TOKES_APP_STORE
-
     /// Extracts the github.com oauth_token from an apps.json/hosts.json body.
     static func token(fromConfig data: Data) -> String? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
@@ -151,8 +135,6 @@ final class CopilotCredentialsProvider: TokenProviding {
         }
         return nil
     }
-
-    #if !TOKES_APP_STORE
 
     /// Asks the GitHub CLI for its stored token, trying common install paths.
     private static func ghCLIToken() -> String? {
@@ -180,5 +162,4 @@ final class CopilotCredentialsProvider: TokenProviding {
         return token
     }
 
-    #endif  // !TOKES_APP_STORE
 }

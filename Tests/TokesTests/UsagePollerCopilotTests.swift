@@ -28,8 +28,8 @@ final class UsagePollerCopilotTests: XCTestCase {
                              copilotClient: copilotClient, copilotCredentials: copilotCredentials)
         UserDefaults.standard.set(true, forKey: SettingsKeys.copilotEnabled)
         // These tests exercise the injected legacy client/credentials pair, so
-        // the source must name a legacy path — the App Store flavor's default
-        // is `githubApp`, which dispatches to a different pipeline entirely.
+        // the source must name a legacy path — `githubApp` dispatches to a
+        // different pipeline entirely.
         UserDefaults.standard.set(CopilotCredentialSource.manual.rawValue,
                                   forKey: SettingsKeys.copilotCredentialSource)
     }

@@ -324,23 +324,17 @@ final class GitHubBillingShapingTests: XCTestCase {
 
 /// The new source's model plumbing: build offerings, defaults, and plan table.
 final class GitHubSourceModelTests: XCTestCase {
-    func testGithubAppOfferedFirstInBothBuilds() {
-        XCTAssertEqual(CopilotCredentialSource.available(for: .direct),
+    /// The picker lists the cases in declaration order, so this order is the
+    /// order on screen: the sanctioned sign-in first.
+    func testGithubAppIsOfferedFirst() {
+        XCTAssertEqual(CopilotCredentialSource.allCases,
                        [.githubApp, .editor, .importedFile, .manual])
-        XCTAssertEqual(CopilotCredentialSource.available(for: .appStore),
-                       [.githubApp, .importedFile, .manual])
     }
 
-    /// The App Store build starts on the sanctioned sign-in; the direct build
-    /// keeps `.editor` so existing zero-setup installs keep working.
-    func testDefaultSourcePerBuild() {
-        XCTAssertEqual(CopilotCredentialSource.defaultSource(for: .appStore), .githubApp)
-        XCTAssertEqual(CopilotCredentialSource.defaultSource(for: .direct), .editor)
-    }
-
-    func testGithubAppSurvivesNormalizationEverywhere() {
-        XCTAssertEqual(CopilotCredentialSource.githubApp.normalized(for: .direct), .githubApp)
-        XCTAssertEqual(CopilotCredentialSource.githubApp.normalized(for: .appStore), .githubApp)
+    /// `.editor`, not the recommended sign-in: existing zero-setup installs
+    /// have no stored choice and must keep working.
+    func testDefaultSourceIsTheEditorSignIn() {
+        XCTAssertEqual(CopilotCredentialSource.defaultSource(), .editor)
     }
 
     func testPlanAllowanceTable() {

@@ -2,7 +2,8 @@ import XCTest
 
 @testable import Tokes
 
-/// The Settings import / forget flow, end to end into the credential providers.
+/// The Settings import / forget flow for the Copilot config file, end to end
+/// into the credential provider.
 ///
 /// No test can press a SwiftUI button — `NSHostingController` fires `.onAppear`
 /// and nothing else — so the buttons' bodies were extracted to
@@ -14,7 +15,6 @@ final class SettingsImportTests: XCTestCase {
     private var directory: URL!
     private var defaults: UserDefaults!
     private var suite: String!
-    private var claudeFile: ImportedCredentialFile!
     private var copilotFile: ImportedCredentialFile!
 
     override func setUp() {
@@ -22,10 +22,7 @@ final class SettingsImportTests: XCTestCase {
         directory = TestFixtures.tempDirectory()
         suite = "com.appideas.tokes.tests.settingsimport.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suite)
-        // The same two files SettingsView builds, in a test-only domain.
-        claudeFile = ImportedCredentialFile(defaultsKey: SettingsKeys.claudeCredentialFile,
-                                            describing: "Claude Code credentials",
-                                            defaults: defaults)
+        // The same file SettingsView builds, in a test-only domain.
         copilotFile = ImportedCredentialFile(defaultsKey: SettingsKeys.copilotCredentialFile,
                                              describing: "Copilot config", defaults: defaults)
     }
@@ -43,10 +40,6 @@ final class SettingsImportTests: XCTestCase {
         return url
     }
 
-    private func claudeJSON(_ token: String) -> String {
-        #"{"claudeAiOauth":{"accessToken":"\#(token)","expiresAt":4102444800000}}"#
-    }
-
     private func copilotJSON(_ token: String) -> String {
         #"{"github.com:Iv1.x":{"oauth_token":"\#(token)"}}"#
     }
@@ -54,14 +47,6 @@ final class SettingsImportTests: XCTestCase {
     /// A provider wired exactly as the app wires it, pointed at the imported
     /// file — so these assertions run through the code a poll runs through,
     /// not through the file object directly.
-    private func claudeProvider() -> CredentialsProvider {
-        let provider = CredentialsProvider()
-        provider.defaults = defaults
-        provider.importedFile = claudeFile
-        defaults.set(CredentialSource.importedFile.rawValue, forKey: SettingsKeys.credentialSource)
-        return provider
-    }
-
     private func copilotProvider() -> CopilotCredentialsProvider {
         let provider = CopilotCredentialsProvider()
         provider.defaults = defaults
@@ -74,36 +59,34 @@ final class SettingsImportTests: XCTestCase {
     // MARK: - import
 
     func testImportingAFileMakesItTheTokenTheAppPolls() throws {
-        let url = try write(claudeJSON("tok-imported"), to: "creds.json")
+        let url = try write(copilotJSON("tok-imported"), to: "creds.json")
 
-        let outcome = SettingsView.importOutcome(picked: url, into: claudeFile)
+        let outcome = SettingsView.importOutcome(picked: url, into: copilotFile)
 
         XCTAssertEqual(outcome, .imported(path: url.path))
-        XCTAssertEqual(try claudeProvider().accessToken(), "tok-imported")
+        XCTAssertEqual(try copilotProvider().accessToken(), "tok-imported")
     }
 
-    func testTheCopilotButtonImportsIntoTheCopilotSlot() throws {
+    /// The bookmark lands under the key the provider reads on every poll.
+    func testTheImportIsStoredUnderTheCopilotKey() throws {
         let url = try write(copilotJSON("gh-imported"), to: "apps.json")
+        XCTAssertNil(defaults.data(forKey: SettingsKeys.copilotCredentialFile))
 
-        XCTAssertEqual(SettingsView.importOutcome(picked: url, into: copilotFile),
-                       .imported(path: url.path))
+        _ = SettingsView.importOutcome(picked: url, into: copilotFile)
 
-        XCTAssertEqual(try copilotProvider().accessToken(), "gh-imported")
-        // Two buttons that differ only in which file they write; a crossed
-        // wire here would import Copilot's config as Claude's credentials.
-        XCTAssertFalse(claudeFile.hasImport)
+        XCTAssertNotNil(defaults.data(forKey: SettingsKeys.copilotCredentialFile))
     }
 
     /// Choosing a second file replaces the first, rather than layering.
     func testImportingAgainReplacesThePreviousFile() throws {
-        let first = try write(claudeJSON("tok-first"), to: "first.json")
-        let second = try write(claudeJSON("tok-second"), to: "second.json")
+        let first = try write(copilotJSON("tok-first"), to: "first.json")
+        let second = try write(copilotJSON("tok-second"), to: "second.json")
 
-        _ = SettingsView.importOutcome(picked: first, into: claudeFile)
-        let outcome = SettingsView.importOutcome(picked: second, into: claudeFile)
+        _ = SettingsView.importOutcome(picked: first, into: copilotFile)
+        let outcome = SettingsView.importOutcome(picked: second, into: copilotFile)
 
         XCTAssertEqual(outcome, .imported(path: second.path))
-        XCTAssertEqual(try claudeProvider().accessToken(), "tok-second")
+        XCTAssertEqual(try copilotProvider().accessToken(), "tok-second")
     }
 
     /// A file that is not credentials still imports — the bookmark is stored
@@ -112,9 +95,9 @@ final class SettingsImportTests: XCTestCase {
     func testAFileWithoutATokenImportsButFailsToParse() throws {
         let url = try write(#"{"something":"else"}"#, to: "wrong.json")
 
-        XCTAssertEqual(SettingsView.importOutcome(picked: url, into: claudeFile),
+        XCTAssertEqual(SettingsView.importOutcome(picked: url, into: copilotFile),
                        .imported(path: url.path))
-        XCTAssertThrowsError(try claudeProvider().accessToken()) { error in
+        XCTAssertThrowsError(try copilotProvider().accessToken()) { error in
             // Bookmark resolution canonicalizes /var -> /private/var.
             guard case .unparsable(let path) = error as? ImportedFileError else {
                 return XCTFail("expected .unparsable, got \(error)")
@@ -127,12 +110,12 @@ final class SettingsImportTests: XCTestCase {
     // MARK: - cancel and failure
 
     func testCancellingThePanelChangesNothing() throws {
-        let url = try write(claudeJSON("tok-kept"), to: "creds.json")
-        _ = SettingsView.importOutcome(picked: url, into: claudeFile)
+        let url = try write(copilotJSON("tok-kept"), to: "creds.json")
+        _ = SettingsView.importOutcome(picked: url, into: copilotFile)
 
-        XCTAssertEqual(SettingsView.importOutcome(picked: nil, into: claudeFile), .cancelled)
+        XCTAssertEqual(SettingsView.importOutcome(picked: nil, into: copilotFile), .cancelled)
 
-        XCTAssertEqual(try claudeProvider().accessToken(), "tok-kept",
+        XCTAssertEqual(try copilotProvider().accessToken(), "tok-kept",
                        "a cancelled panel must not disturb the current import")
     }
 
@@ -140,62 +123,49 @@ final class SettingsImportTests: XCTestCase {
     /// the working import in place — the alternative is a Settings pane
     /// showing a new path that nothing can read.
     func testAFailedImportKeepsTheWorkingOneAndSaysWhy() throws {
-        let good = try write(claudeJSON("tok-good"), to: "good.json")
-        _ = SettingsView.importOutcome(picked: good, into: claudeFile)
+        let good = try write(copilotJSON("tok-good"), to: "good.json")
+        _ = SettingsView.importOutcome(picked: good, into: copilotFile)
 
-        claudeFile.makeBookmark = { _, _ in throw CocoaError(.fileWriteNoPermission) }
-        let bad = try write(claudeJSON("tok-bad"), to: "bad.json")
-        let outcome = SettingsView.importOutcome(picked: bad, into: claudeFile)
+        copilotFile.makeBookmark = { _, _ in throw CocoaError(.fileWriteNoPermission) }
+        let bad = try write(copilotJSON("tok-bad"), to: "bad.json")
+        let outcome = SettingsView.importOutcome(picked: bad, into: copilotFile)
 
         guard case .failed(let message) = outcome else {
             return XCTFail("expected .failed, got \(outcome)")
         }
         XCTAssertFalse(message.isEmpty)
-        claudeFile.makeBookmark = {
+        copilotFile.makeBookmark = {
             try $0.bookmarkData(options: $1, includingResourceValuesForKeys: nil, relativeTo: nil)
         }
-        XCTAssertEqual(try claudeProvider().accessToken(), "tok-good")
+        XCTAssertEqual(try copilotProvider().accessToken(), "tok-good")
     }
 
     // MARK: - forget
 
     func testForgettingLeavesTheProviderWithAnActionableError() throws {
-        let url = try write(claudeJSON("tok-1"), to: "creds.json")
-        _ = SettingsView.importOutcome(picked: url, into: claudeFile)
-        XCTAssertEqual(try claudeProvider().accessToken(), "tok-1")
+        let url = try write(copilotJSON("tok-1"), to: "creds.json")
+        _ = SettingsView.importOutcome(picked: url, into: copilotFile)
+        XCTAssertEqual(try copilotProvider().accessToken(), "tok-1")
 
-        SettingsView.forget(claudeFile)
+        SettingsView.forget(copilotFile)
 
-        XCTAssertFalse(claudeFile.hasImport)
-        XCTAssertNil(defaults.data(forKey: SettingsKeys.claudeCredentialFile))
-        XCTAssertThrowsError(try claudeProvider().accessToken()) { error in
-            XCTAssertEqual(error as? ImportedFileError, .notImported("Claude Code credentials"))
+        XCTAssertFalse(copilotFile.hasImport)
+        XCTAssertNil(defaults.data(forKey: SettingsKeys.copilotCredentialFile))
+        XCTAssertThrowsError(try copilotProvider().accessToken()) { error in
+            XCTAssertEqual(error as? ImportedFileError, .notImported("Copilot config"))
             XCTAssertTrue(error.localizedDescription.contains("Settings"),
                           "the message has to say where to fix it")
         }
-    }
-
-    func testForgettingOneProviderLeavesTheOtherImported() throws {
-        _ = SettingsView.importOutcome(picked: try write(claudeJSON("c"), to: "c.json"),
-                                       into: claudeFile)
-        _ = SettingsView.importOutcome(picked: try write(copilotJSON("g"), to: "g.json"),
-                                       into: copilotFile)
-
-        SettingsView.forget(claudeFile)
-
-        XCTAssertFalse(claudeFile.hasImport)
-        XCTAssertTrue(copilotFile.hasImport)
-        XCTAssertEqual(try copilotProvider().accessToken(), "g")
     }
 
     /// Forgetting when nothing is imported is a no-op, not a crash — the
     /// button is hidden in that state, but the state is reachable by forgetting
     /// twice before the view redraws.
     func testForgettingTwiceIsHarmless() throws {
-        _ = SettingsView.importOutcome(picked: try write(claudeJSON("c"), to: "c.json"),
-                                       into: claudeFile)
-        SettingsView.forget(claudeFile)
-        SettingsView.forget(claudeFile)
-        XCTAssertFalse(claudeFile.hasImport)
+        _ = SettingsView.importOutcome(picked: try write(copilotJSON("c"), to: "c.json"),
+                                       into: copilotFile)
+        SettingsView.forget(copilotFile)
+        SettingsView.forget(copilotFile)
+        XCTAssertFalse(copilotFile.hasImport)
     }
 }

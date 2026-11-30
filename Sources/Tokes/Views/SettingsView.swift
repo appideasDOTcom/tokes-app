@@ -4,23 +4,27 @@ import SwiftUI
 /// Settings form: Claude and Copilot connections, refresh interval,
 /// menu bar label, and launch at login.
 ///
-/// Which credential sources appear is decided by `CredentialSource.available()`,
-/// so the App Store build simply never offers the ones it doesn't ship — this
-/// view has no build conditionals of its own beyond the one connection test that
-/// calls a reader compiled out of that build.
+/// Claude has no credential controls: its one source is Claude Code's own
+/// sign-in, read automatically, so the section is an explanation and a Test
+/// Connection button. Copilot keeps a source picker.
 struct SettingsView: View {
     let onCredentialsChanged: () -> Void
 
-    /// The keychain slot the manual-token fields read and write. Injectable so
-    /// a test that renders this view does not read the item the installed app
-    /// owns — `onAppear` reads both accounts on every render.
+    /// The keychain slot the Copilot manual-token field and the GitHub sign-in
+    /// read and write. Injectable so a test that renders this view does not
+    /// read the items the installed app owns — `onAppear` reads them on every
+    /// render.
     var keychainService = CredentialsProvider.manualService
-    /// Domain the imported-file bookmarks live in. Injectable for the same
-    /// reason: `onAppear` resolves both bookmarks to show their paths, and a
-    /// test has no business resolving the real ones.
+    /// Domain the imported-file bookmark lives in. Injectable for the same
+    /// reason: `onAppear` resolves the bookmark to show its path, and a test
+    /// has no business resolving the real one.
     var bookmarkDefaults: UserDefaults = .standard
     /// Session the Test Connection buttons use; injectable for tests.
     var testSession: URLSession = .shared
+    /// How the Claude Test Connection button obtains a token. The real loader
+    /// reads the user's Claude Code sign-in, so anything that presses the
+    /// button in a test must replace it.
+    var loadClaudeToken: () throws -> String = { try CredentialsProvider.loadClaudeCodeToken().0 }
     /// What the Launch at login toggle does, and how its current truth is read
     /// back after a failure. Injectable so a test flipping the toggle cannot
     /// register the test runner as a real login item.
@@ -38,19 +42,14 @@ struct SettingsView: View {
 
     @AppStorage(SettingsKeys.refreshInterval) private var refreshInterval: Double = 60
     @AppStorage(SettingsKeys.menuBarLabel) private var menuBarLabel = MenuBarLabel.off.rawValue
-    @AppStorage(SettingsKeys.credentialSource) private var credentialSource = CredentialSource.defaultSource().rawValue
     @AppStorage(SettingsKeys.copilotEnabled) private var copilotEnabled = false
     @AppStorage(SettingsKeys.copilotCredentialSource) private var copilotCredentialSource = CopilotCredentialSource.defaultSource().rawValue
     @AppStorage(SettingsKeys.showScopedWeekly) private var showScopedWeekly = true
     @AppStorage(SettingsKeys.showSession) private var showSession = true
 
-    @State private var manualToken = ""
-    @State private var tokenSaved = false
     @State private var testing = false
     @State private var testResult: String?
     @State private var testPassed = false
-    @State private var claudeImportPath: String?
-    @State private var claudeImportError: String?
     @State private var copilotToken = ""
     @State private var copilotTokenSaved = false
     @State private var copilotTesting = false
@@ -64,13 +63,9 @@ struct SettingsView: View {
     @AppStorage(SettingsKeys.copilotCustomAllowance) private var copilotCustomAllowance = 1500.0
     @StateObject private var githubModel = GitHubConnectModel()
 
-    /// Computed rather than stored so they can pick up `bookmarkDefaults`;
+    /// Computed rather than stored so it can pick up `bookmarkDefaults`;
     /// `ImportedCredentialFile` keeps no state of its own beyond that domain,
     /// so rebuilding one per access costs nothing.
-    private var claudeFile: ImportedCredentialFile {
-        ImportedCredentialFile(defaultsKey: SettingsKeys.claudeCredentialFile,
-                               describing: "Claude Code credentials", defaults: bookmarkDefaults)
-    }
     private var copilotFile: ImportedCredentialFile {
         ImportedCredentialFile(defaultsKey: SettingsKeys.copilotCredentialFile,
                                describing: "Copilot config", defaults: bookmarkDefaults)
@@ -86,14 +81,10 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("Claude Connection") {
-                Picker("Credentials", selection: $credentialSource) {
-                    ForEach(CredentialSource.available(), id: \.self) { source in
-                        Text(source.displayName).tag(source.rawValue)
-                    }
-                }
-                .pickerStyle(.radioGroup)
-
-                claudeCredentialControls
+                Text(Self.claudeConnectionHelp)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 8) {
                     Button(testing ? "Testing…" : "Test Connection") { testConnection() }
@@ -112,7 +103,7 @@ struct SettingsView: View {
 
                 if copilotEnabled {
                     Picker("Credentials", selection: $copilotCredentialSource) {
-                        ForEach(CopilotCredentialSource.available(), id: \.self) { source in
+                        ForEach(CopilotCredentialSource.allCases, id: \.self) { source in
                             Text(source.displayName).tag(source.rawValue)
                         }
                     }
@@ -159,8 +150,7 @@ struct SettingsView: View {
             }
 
             Section {
-                Text("Tokes \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev") "
-                    + "(\(Distribution.current.displayName))")
+                Text("Tokes \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev")")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -168,12 +158,10 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 460, height: 620)
         .onAppear {
-            normalizeCredentialSources()
-            manualToken = CredentialsProvider.readManualToken(service: keychainService) ?? ""
+            normalizeCopilotSource()
             copilotToken = CredentialsProvider.readManualToken(
                 service: keychainService,
                 account: CopilotCredentialsProvider.manualAccount) ?? ""
-            claudeImportPath = claudeFile.displayPath
             copilotImportPath = copilotFile.displayPath
             githubModel.keychainService = keychainService
             githubModel.refreshConnectionState()
@@ -185,11 +173,6 @@ struct SettingsView: View {
         .onChange(of: copilotEnabled) { _, _ in normalizeMenuBarLabel() }
         .onChange(of: showScopedWeekly) { _, _ in normalizeMenuBarLabel() }
         .onChange(of: showSession) { _, _ in normalizeMenuBarLabel() }
-        .onChange(of: credentialSource) { _, _ in
-            tokenSaved = false
-            testResult = nil
-            onCredentialsChanged()
-        }
         .onChange(of: copilotCredentialSource) { _, _ in
             copilotTokenSaved = false
             copilotTestResult = nil
@@ -200,117 +183,13 @@ struct SettingsView: View {
 
     // MARK: - Per-source controls
 
-    @ViewBuilder
-    private var claudeCredentialControls: some View {
-        switch CredentialSource(rawValue: credentialSource) ?? .manual {
-        case .claudeCode:
-            Text("Reads the credentials Claude Code keeps in your keychain. macOS may ask you to allow access the first time.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        case .importedFile:
-            claudeImportControls
-        case .manual:
-            SecureField("OAuth access token", text: $manualToken)
-            HStack(spacing: 8) {
-                Button("Save Token") {
-                    tokenSaved = CredentialsProvider.saveManualToken(manualToken,
-                                                                     service: keychainService)
-                    onCredentialsChanged()
-                }
-                .disabled(manualToken.isEmpty)
-                if tokenSaved {
-                    Label("Saved", systemImage: "checkmark.circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                }
-            }
-        }
-    }
-
-    /// The imported-file source with its export walkthrough.
-    ///
-    /// Claude Code on macOS keeps its sign-in in the keychain only — there is
-    /// no credentials file to pick until the user makes one — so before the
-    /// import button this shows the export command (and the optional
-    /// hooks that keep the export fresh). Both strings come from
-    /// `ClaudeCodeExport`, the single source of truth the tests pin.
-    @ViewBuilder
-    private var claudeImportControls: some View {
-        if claudeImportPath == nil {
-            Text("Claude Code on macOS keeps your sign-in in the keychain, not in a file — "
-                + "so export it to one first, then import that file here. Tokes re-reads the "
-                + "file on every refresh and never touches the keychain itself.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("1. Run this in Terminal to export your Claude Code sign-in:")
-                .font(.caption)
-            commandRow(ClaudeCodeExport.exportCommand)
-            DisclosureGroup {
-                claudeHookHelp
-            } label: {
-                Text("2. Optional: keep the export fresh automatically")
-                    .font(.caption)
-            }
-        }
-        importControls(
-            path: claudeImportPath,
-            error: claudeImportError,
-            help: claudeImportPath == nil
-                ? "3. Import the exported file — the panel opens in your ~/.claude folder, "
-                    + "where the export landed as tokes-credentials.json."
-                : "Tokes re-reads this file on every refresh. When the token in it expires, "
-                    + "send Claude Code a prompt so it refreshes, then — unless the hook below "
-                    + "is installed — re-run the export command after the reply.",
-            importTitle: "Import Claude Code Credentials",
-            importMessage: "Choose \(ClaudeCodeExport.exportedFilePath)",
-            directory: RealHome.url.appendingPathComponent(".claude"),
-            file: claudeFile,
-            setPath: { claudeImportPath = $0 },
-            setError: { claudeImportError = $0 })
-        if claudeImportPath != nil {
-            DisclosureGroup {
-                Text("Export again after signing in to Claude Code afresh:")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                commandRow(ClaudeCodeExport.exportCommand)
-                claudeHookHelp
-            } label: {
-                Text("Export & refresh commands")
-                    .font(.caption)
-            }
-        }
-    }
-
-    /// The optional refresh hooks: what they do and the snippet to merge.
-    @ViewBuilder
-    private var claudeHookHelp: some View {
-        Text("Merge this into the \"hooks\" section of ~/.claude/settings.json. Claude Code "
-            + "then re-exports the current token when a session starts and after every "
-            + "reply, so the file Tokes watches refreshes itself:")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-        commandRow(ClaudeCodeExport.hookSnippet)
-    }
-
-    /// A copyable terminal command or snippet: selectable monospaced text with
-    /// a Copy button beside it.
-    private func commandRow(_ command: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Text(command)
-                .font(.system(size: 10, design: .monospaced))
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(6)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 5))
-            Button("Copy") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(command, forType: .string)
-            }
-        }
-    }
+    /// What the Claude section says in place of controls. One string, and a
+    /// `static` one, so a test can pin the instruction that matters — an
+    /// expired sign-in is fixed by *sending a prompt*, not by opening the app.
+    static let claudeConnectionHelp = "Tokes uses your Claude Code sign-in — there is nothing "
+        + "to set up. macOS may ask you to allow keychain access the first time. If the "
+        + "sign-in expires, send Claude Code a prompt and it refreshes itself; Tokes picks "
+        + "up the new one on its next refresh."
 
     @ViewBuilder
     private var copilotCredentialControls: some View {
@@ -439,7 +318,7 @@ struct SettingsView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Import / forget buttons plus the current selection, shared by both providers.
+    /// Import / forget buttons plus the current selection.
     @ViewBuilder
     private func importControls(path: String?,
                                 error: String?,
@@ -535,14 +414,13 @@ struct SettingsView: View {
 
     // MARK: - Normalization
 
-    /// Drops a stored credential source this build doesn't offer back to its
-    /// default — settings copied in from a direct build can name `claudeCode`
-    /// or `editor`, which the App Store build has no reader for.
-    private func normalizeCredentialSources() {
-        let claude = (CredentialSource(rawValue: credentialSource) ?? .manual).normalized()
-        if claude.rawValue != credentialSource { credentialSource = claude.rawValue }
-        let copilot = (CopilotCredentialSource(rawValue: copilotCredentialSource) ?? .manual).normalized()
-        if copilot.rawValue != copilotCredentialSource { copilotCredentialSource = copilot.rawValue }
+    /// Rewrites a stored Copilot source this build has never heard of as
+    /// `manual` — the arm the per-source controls already fall back to — so
+    /// the radio group never renders with nothing selected.
+    private func normalizeCopilotSource() {
+        if CopilotCredentialSource(rawValue: copilotCredentialSource) == nil {
+            copilotCredentialSource = CopilotCredentialSource.manual.rawValue
+        }
     }
 
     /// Drops the menu bar selection back to "Highest value" when the measurement
@@ -565,33 +443,18 @@ struct SettingsView: View {
     }
 
     /// Everything a Claude Test Connection press does, minus the `@State`
-    /// bookkeeping — resolve a token from the selected source, fetch once, and
-    /// turn either result into the line the user reads.
+    /// bookkeeping — read the Claude Code sign-in, fetch once, and turn either
+    /// result into the line the user reads.
     ///
     /// Extracted from the button because a button in a view that is never
     /// rendered into a window can never be pressed, and this is the only
-    /// self-diagnostic the app has. The `session` parameter is why it can be
-    /// tested at all: the button used to build `UsageClient()` inline, which
-    /// takes `.shared`.
-    static func claudeTestOutcome(source: CredentialSource,
-                                  pastedToken: String,
-                                  file: ImportedCredentialFile,
+    /// self-diagnostic the app has. `loadToken` and `session` are why it can
+    /// be tested at all: the real loader reads the user's own sign-in and the
+    /// real session reaches the network.
+    static func claudeTestOutcome(loadToken: () throws -> String,
                                   session: URLSession) async -> TestOutcome {
         do {
-            let token: String
-            switch source {
-            case .manual:
-                guard !pastedToken.isEmpty else { throw CredentialError.manualMissing }
-                token = pastedToken
-            case .importedFile:
-                token = try CredentialsProvider.loadImportedToken(from: file).0
-            case .claudeCode:
-                #if TOKES_APP_STORE
-                    throw CredentialError.sourceUnavailable
-                #else
-                    token = try CredentialsProvider.loadClaudeCodeToken().0
-                #endif
-            }
+            let token = try loadToken()
             let snapshot = try await UsageClient(session: session).fetch(token: token)
             return TestOutcome(passed: true,
                                message: "Connected — \(snapshot.limits.count) limits reported")
@@ -632,11 +495,7 @@ struct SettingsView: View {
             case .importedFile:
                 token = try CopilotCredentialsProvider.loadImportedToken(from: file)
             case .editor:
-                #if TOKES_APP_STORE
-                    throw CopilotCredentialError.sourceUnavailable
-                #else
-                    token = try CopilotCredentialsProvider().loadEditorToken()
-                #endif
+                token = try CopilotCredentialsProvider().loadEditorToken()
             }
             let limit = try await CopilotClient(session: session).fetch(token: token)
             let detail = limit.detail ?? "\(Int(limit.percent.rounded()))% used"
@@ -667,17 +526,14 @@ struct SettingsView: View {
         }
     }
 
-    /// Fetches usage once with the selected credentials and reports the result inline.
+    /// Fetches usage once with the Claude Code sign-in and reports the result inline.
     private func testConnection() {
         testing = true
         testResult = nil
-        let source = CredentialSource(rawValue: credentialSource) ?? .manual
-        let pastedToken = manualToken
-        let file = claudeFile
+        let loadToken = loadClaudeToken
         let session = testSession
         Task {
-            let outcome = await Self.claudeTestOutcome(source: source, pastedToken: pastedToken,
-                                                       file: file, session: session)
+            let outcome = await Self.claudeTestOutcome(loadToken: loadToken, session: session)
             await MainActor.run {
                 testPassed = outcome.passed
                 testResult = outcome.message

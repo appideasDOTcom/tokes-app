@@ -1,5 +1,7 @@
-# Tests + App Store audit on every push and pull request; a release zip
-# published on every push to main, every v* tag, and every manual run.
+# Tests on every push and pull request; a release zip published on every push
+# to main, every v* tag, and every manual run. Published zips are Developer ID
+# signed and notarized when the signing secrets are configured (see "Build
+# release zip"), ad-hoc signed otherwise.
 #
 # Builds are published as assets of a GitHub release ("build-<run number>",
 # a pre-release, or the real "v<version>" release for a tag), never as Actions
@@ -45,23 +47,56 @@ jobs:
             exit 1
           }
 
-      # Both configurations: -DTOKES_APP_STORE removes whole functions, so the
-      # default configuration alone leaves that half unbuilt.
-      - name: Run tests (both build configurations)
+      - name: Run tests
         run: ./scripts/test.sh
 
-      # The compliance boundary is a build artifact, so it regresses like one.
-      # --static-only because the runtime section needs to launch the app, which
-      # a CI runner has no session for.
-      - name: Audit the App Store build
-        run: |
-          ./scripts/build.sh --app-store
-          ./scripts/verify-appstore.sh --static-only
-
-      # Ad-hoc signed for now. When Developer ID signing lands, import the
-      # cert from repo secrets here and pass --sign/--notarize to release.sh.
+      # Published builds are signed and notarized when these five repository
+      # secrets exist; without them (or on develop / pull requests, which are
+      # never published) the zip is ad-hoc signed:
+      #   DEVELOPER_ID_P12           base64 of the exported Developer ID
+      #                              Application certificate + private key
+      #   DEVELOPER_ID_P12_PASSWORD  the export password
+      #   ASC_KEY_ID, ASC_ISSUER_ID  App Store Connect API key identifiers
+      #   ASC_P8                     the key file's full text
+      # scripts/cask.sh refuses to stamp the cask from an ad-hoc zip, so a
+      # tag built before the secrets exist cannot reach the tap by accident.
       - name: Build release zip
-        run: ./scripts/release.sh
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_P8_CONTENTS: ${{ secrets.ASC_P8 }}
+        run: |
+          PUBLISHING=""
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/tags/v* ]]; then
+            PUBLISHING=1
+          fi
+          if [[ -z "$PUBLISHING" || -z "$DEVELOPER_ID_P12" || -z "$ASC_KEY_ID" || -z "$ASC_ISSUER_ID" || -z "$ASC_P8_CONTENTS" ]]; then
+            ./scripts/release.sh
+            echo "Ad-hoc signed: Gatekeeper will block it on another machine." > build/signing.txt
+            exit 0
+          fi
+          # A throwaway keychain, so the certificate never touches the
+          # runner's login keychain and is gone when the job ends.
+          KEYCHAIN="$RUNNER_TEMP/tokes-signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(uuidgen)
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          echo "$DEVELOPER_ID_P12" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$KEYCHAIN" \
+            -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+          # Without the partition list codesign blocks on a UI prompt no
+          # runner can answer.
+          security set-key-partition-list -S apple-tool:,apple: -s \
+            -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          printf '%s\n' "$ASC_P8_CONTENTS" > "$RUNNER_TEMP/AuthKey.p8"
+          ASC_P8="$RUNNER_TEMP/AuthKey.p8" ./scripts/release.sh --dist
+          echo "Developer ID signed and notarized." > build/signing.txt
+          rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/AuthKey.p8"
+          security delete-keychain "$KEYCHAIN"
 
       # Pushes to develop are tested but not published; main, tags and manual
       # runs are. A tag publishes the real release (the cask reads its sha256
@@ -78,17 +113,18 @@ jobs:
           files=(build/Tokes-*.zip)
           if [ ${#files[@]} -ne 1 ]; then echo "::error::expected one zip in build/"; ls -la build; exit 1; fi
           SHA=$(shasum -a 256 "${files[0]}" | awk '{print $1}')
+          SIGNING=$(cat build/signing.txt 2>/dev/null || echo "Signing unknown.")
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             TAG="$GITHUB_REF_NAME"
             TITLE="Tokes ${TAG}"
-            NOTES="Cask sha256: \`${SHA}\`"
+            NOTES="${SIGNING} Cask sha256: \`${SHA}\`"
             gh release view "$TAG" >/dev/null 2>&1 || \
               gh release create "$TAG" --title "$TITLE" --notes "$NOTES" || \
               gh release view "$TAG" >/dev/null
           else
             TAG="build-${{ github.run_number }}"
             TITLE="Tokes build ${{ github.run_number }}"
-            NOTES="Automated build of ${GITHUB_SHA:0:7} (${GITHUB_REF_NAME}). Ad-hoc signed: Gatekeeper will quarantine it on another machine. sha256: \`${SHA}\`"
+            NOTES="Automated build of ${GITHUB_SHA:0:7} (${GITHUB_REF_NAME}). ${SIGNING} sha256: \`${SHA}\`"
             gh release view "$TAG" >/dev/null 2>&1 || \
               gh release create "$TAG" --prerelease --target "$GITHUB_SHA" \
                 --title "$TITLE" --notes "$NOTES" || \

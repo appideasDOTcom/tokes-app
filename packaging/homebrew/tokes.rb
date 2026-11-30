@@ -1,13 +1,15 @@
-# Homebrew cask for Tokes. Lives at Casks/tokes.rb in the tap repo
-# (github.com/appideasDOTcom/homebrew-tap). After each release, bump
-# `version` and `sha256` (printed in the GitHub release notes).
+# Homebrew cask for Tokes — the template. The published copy lives at
+# Casks/tokes.rb in the tap (github.com/appideasDOTcom/homebrew-tap) and is
+# written by scripts/cask.sh, which stamps `version` and `sha256` from the
+# notarized zip attached to the GitHub release. Edit the cask here, never in
+# the tap: the next stamp overwrites the tap's copy with this file.
 cask "tokes" do
-  version "1.0.0"
-  sha256 "REPLACE_WITH_SHA256_FROM_RELEASE"
+  version "0.0.0"
+  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
 
   url "https://github.com/appideasDOTcom/tokes-app/releases/download/v#{version}/Tokes-#{version}.zip"
   name "Tokes"
-  desc "Menu bar monitor for Claude and GitHub Copilot usage limits"
+  desc "Menu bar monitor for Claude account plan and GitHub Copilot usage limits"
   homepage "https://github.com/appideasDOTcom/tokes-app"
 
   livecheck do
@@ -15,18 +17,14 @@ cask "tokes" do
     strategy :github_latest
   end
 
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "Tokes.app"
+
+  uninstall quit: "com.appideas.tokes"
 
   zap trash: [
     "~/Library/Application Support/Tokes",
     "~/Library/Preferences/com.appideas.tokes.plist",
   ]
-
-  caveats <<~EOS
-    Tokes is not yet notarized. On first launch, right-click Tokes.app and
-    choose Open, or install with:
-      brew install --cask --no-quarantine appideasDOTcom/tap/tokes
-  EOS
 end

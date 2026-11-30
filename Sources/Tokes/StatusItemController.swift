@@ -6,11 +6,9 @@ import SwiftUI
 /// -bool true` is set. Unified log redacts our messages as <private>, so a plain
 /// file is the practical channel.
 ///
-/// The destination is /tmp for the direct build; the sandbox denies writes there,
-/// so the App Store build logs inside its container — see `Capabilities`.
 enum DebugLog {
     /// Log destination; overridable in tests.
-    static var fileURL = Capabilities.debugLogURL()
+    static var fileURL = URL(fileURLWithPath: "/tmp/tokes-debug.log")
 
     /// Appends a timestamped line to the log file if debug logging is enabled.
     static func log(_ message: String) {
@@ -446,7 +444,9 @@ final class StatusItemController: NSObject {
 
     // MARK: - Settings window
 
-    /// Opens the Settings window, creating it on first use.
+    /// Opens the Settings window, creating it on first use, and brings it up
+    /// under the mouse pointer — on whichever display the pointer is on — so
+    /// a multi-monitor user isn't sent hunting on the main screen for it.
     func openSettings() {
         closePopover()
         if settingsWindow == nil {
@@ -456,13 +456,51 @@ final class StatusItemController: NSObject {
             window.title = "Tokes Settings"
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.isReleasedWhenClosed = false
-            // Size before centering — SwiftUI hasn't laid out yet, and
-            // center() on the initial 1pt frame parks the window off-center.
+            // Size before positioning — SwiftUI hasn't laid out yet, and
+            // placing the initial 1pt frame parks the window off-target.
             window.setContentSize(NSSize(width: 460, height: 560))
-            window.center()
             settingsWindow = window
+        }
+        if let window = settingsWindow {
+            placeUnderMouse(window)
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Moves `window` under the pointer, unless it is already showing on the
+    /// pointer's display — re-opening Settings shouldn't yank a window the
+    /// user has placed, only fetch one that is out of reach.
+    private func placeUnderMouse(_ window: NSWindow) {
+        let mouse = NSEvent.mouseLocation
+        let screens = NSScreen.screens
+        guard let screen = Self.screen(containing: mouse, among: screens.map(\.frame))
+                .map({ screens[$0] }) ?? NSScreen.main else { return }
+        if window.isVisible && !window.isMiniaturized && window.screen == screen { return }
+        window.setFrame(Self.settingsFrame(size: window.frame.size, mouse: mouse,
+                                           visibleFrame: screen.visibleFrame),
+                        display: false)
+    }
+
+    /// Index of the screen whose frame holds `point`. Edges count as inside:
+    /// `NSEvent.mouseLocation` can sit exactly on a screen's top or right
+    /// edge (the menu bar's top row), which `NSMouseInRect` excludes.
+    static func screen(containing point: NSPoint, among frames: [NSRect]) -> Int? {
+        frames.firstIndex {
+            point.x >= $0.minX && point.x <= $0.maxX && point.y >= $0.minY && point.y <= $0.maxY
+        }
+    }
+
+    /// Where the Settings window belongs: horizontally centered on the
+    /// pointer with its top edge at the pointer, clamped into the screen's
+    /// visible frame (below the menu bar, clear of the Dock). Opened from the
+    /// menu bar that puts it straight under the status item. If the window is
+    /// larger than the visible frame, the top-left wins so the title bar stays
+    /// reachable.
+    static func settingsFrame(size: NSSize, mouse: NSPoint, visibleFrame: NSRect) -> NSRect {
+        var origin = NSPoint(x: mouse.x - size.width / 2, y: mouse.y - size.height)
+        origin.x = max(min(origin.x, visibleFrame.maxX - size.width), visibleFrame.minX)
+        origin.y = min(max(origin.y, visibleFrame.minY), visibleFrame.maxY - size.height)
+        return NSRect(origin: origin, size: size)
     }
 }

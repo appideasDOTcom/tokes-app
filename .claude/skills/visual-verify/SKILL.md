@@ -113,20 +113,19 @@ must set up deliberately:
   `githubModel.keychainService` to a **test** service and seeding a
   `GitHubAppTokens` there — never the real slot, which holds the operator's
   live session.
-- **Claude → Import a Claude Code credentials file** renders the export
-  walkthrough (command + hook disclosure) only while `claudeImportPath == nil`,
-  and switches to the refresh-commands disclosure once a file is imported. So
-  the walkthrough is invisible in any harness whose bookmark defaults already
-  carry an import.
+- **The Claude section has no states to capture**: it is one paragraph
+  (`SettingsView.claudeConnectionHelp`) and a Test Connection button, whatever
+  is stored. The export walkthrough that used to live there was removed with
+  the import path on 2026-11-30.
 
-Both branches are cheaper to assert textually — the strings come from
-`ClaudeCodeExport`, and `PopoverView.offersSettingsShortcut` is a pure static
-func — than to photograph. Reach for a capture only when the question is
-genuinely about layout.
+Both of these are cheaper to assert textually — the help text is a static
+string, and `PopoverView.offersSettingsShortcut` is a pure static func — than
+to photograph. Reach for a capture only when the question is genuinely about
+layout.
 
 ## Before building a harness: the popovers are already rendered, both ways
 
-`scripts/screenshots.sh --states` writes every app state to
+`scripts/screenshots.sh` writes every app state to
 `build/appstore/states/`, and since 2026-08-21 it renders the popovers **twice**,
 because no single path can give correct header chrome above 1x (next section):
 
@@ -159,7 +158,8 @@ content. It is *not* "ImageRenderer can't do SF Symbols" — measured, all of
 these render fine: bare `Image(systemName:)`, `.imageScale`, `Label(systemImage:)`,
 `Image(nsImage:)`, and `.buttonStyle(.plain)`. **Only `.borderless` breaks.**
 
-`scripts/appstore-screenshots.py` now refuses any frame containing one. If you
+The uploader that refused such frames went with the App Store pipeline
+(retired 2026-11-30), so nothing checks for it automatically any more. If you
 render popovers here, check for it the same way — saturated yellow, safe against
 brand orange and the severity colours:
 

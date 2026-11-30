@@ -5,9 +5,17 @@ appideas.com landing page. Everything here was first read out of the source at
 commit `2ad2677` (marketing version **1.4.2**, `CFBundleVersion` **6**) on
 2026-08-20, not from memory or from the README. Re-checked on 2026-11-02 against
 the 1.4.4 head (`CFBundleVersion` **7**) for everything that release changed:
-the session-limit toggle (§2, §4, first-run defaults), the `Stop` hook event
-and the expired-credentials wording (§6), and the menu bar strip (§4). Claims
-outside those areas were not re-read and still cite the 1.4.2 source.
+the session-limit toggle (§2, §4, first-run defaults) and the menu bar strip
+(§4). Claims outside those areas were not re-read and still cite the 1.4.2
+source.
+
+**Rewritten on 2026-11-30 against commit `da8e109` — the `v1.6.0` tag
+(marketing version **1.6.0**, `CFBundleVersion` **8**).** That change retired
+the Mac App Store build and the Claude import/export path: §1, §5 (Settings),
+§6, §7, §8, §9 and §10 item 4 were all re-derived from the source as it stands.
+**Anything a consumer built on the old §6 — "the user is the actor", "Tokes
+never reads a foreign store", the three-entitlement sandbox, a Mac App Store
+badge — is now false and must come out of copy.**
 
 **Do not source claims from `README.md`.** It is a summary, with no source
 reference per claim, and it has drifted from the mechanism once already (it
@@ -24,16 +32,18 @@ Every claim below carries the file it came from so it can be re-checked cold.
 A menu bar utility for macOS that shows how much of your AI coding plan you have
 left, without opening anything. It monitors two independent services — an
 Anthropic **Claude account plan** and a **GitHub Copilot** seat — and it is the
-same app either way; each is optional in the sense that Copilot is off until you
-turn it on, and Claude is simply not connected until you connect it.
+same app either way. Claude needs no setup when Claude Code is signed in on the
+same Mac; Copilot is off until you turn it on.
 
 - Agent/accessory app: `LSUIElement = true` (`scripts/Info.plist`) — **no Dock
   icon, no app window** other than Settings. It exists in the menu bar only.
-- Bundle id `com.appideas.tokes`; app name **Tokes**; the Mac App Store listing
-  title is **Dev Tokes** (plain "Tokes" was taken). The app calls itself Tokes
-  everywhere in its own UI.
-- Category: Developer Tools. Price: free, no IAP, no paid tier, no accounts.
-- Direct build measures **4.6 MB** on disk (universal, arm64 + x86_64).
+- Bundle id `com.appideas.tokes`; app name **Tokes**, everywhere. ("Dev Tokes"
+  was the title of a Mac App Store listing that never went live and has been
+  abandoned — it survives only as the name of the GitHub App a Copilot user
+  authorizes, §6.)
+- Category: Developer Tools. Price: free, no paid tier, no accounts.
+- The build measures about **4.6 MB** on disk (universal, arm64 + x86_64;
+  measured at 1.4.2, not re-measured).
 
 ## 2. What it monitors — Claude
 
@@ -51,8 +61,8 @@ Three precision points that matter for copy:
 - **These are Claude *account plan* limits, not Claude Code limits.** claude.ai
   and the Claude apps draw down the same buckets. In this product the phrase
   "Claude Code" names a *credential source* only. Calling them Claude Code
-  limits is wrong on the facts and is explicitly ruled out in the store listing
-  (`packaging/appstore/listing.md`).
+  limits is wrong on the facts; the `product.facts` contract carries the same
+  naming rule.
 - **The model name is whatever the API reports** (`scope.model.display_name`),
   so the scoped row's label follows Anthropic's naming rather than ours. Today
   that reads "Fable".
@@ -131,8 +141,7 @@ Off by default; one toggle in Settings turns it on.
   surfaces do not give you.
 - Session chart shows the **last 6 hours**; weekly/monthly charts the **last 7
   days**. Y axis is always 0–100%.
-- Storage: `~/Library/Application Support/Tokes/history.jsonl` (direct build) or
-  the equivalent path inside the app container (App Store build). JSONL, pruned
+- Storage: `~/Library/Application Support/Tokes/history.jsonl`. JSONL, pruned
   and compacted on launch.
 - A fresh install reads **"Collecting history…"** until three points exist. Copy
   should not promise instant charts.
@@ -140,7 +149,9 @@ Off by default; one toggle in Settings turns it on.
 ### Settings (`SettingsView.swift`)
 
 Four sections: **Claude Connection**, **GitHub Copilot**, **Behavior**, and a
-version footer that reads e.g. `Tokes 1.4.4 (App Store)`.
+version footer that reads e.g. `Tokes 1.6.0`. The Claude section has **no
+controls** — an explanation and a Test Connection button — because there is
+nothing to configure (§6).
 
 - Both connection sections have a **Test Connection** button that resolves
   credentials, performs a real fetch, and reports pass/fail inline.
@@ -172,11 +183,31 @@ reporting a credentials error (`AppDelegate.applicationDidFinishLaunching`).
 - 401 is retried once with re-resolved credentials, in case the owning tool
   rotated the token in between.
 
-## 6. How a user connects — and why the two paths are different
+## 6. How a user connects
 
-This asymmetry is deliberate and is a *credibility* asset, not a wart:
-**GitHub sanctions third-party access to a user's own usage; Anthropic does
-not.** Full detail in `docs/CREDENTIALS.md`.
+Full detail, including what is and is not sanctioned, in `docs/CREDENTIALS.md`.
+
+### Claude — nothing to set up
+
+- **Tokes uses the sign-in Claude Code already has on the same Mac.** It reads
+  the credential Claude Code keeps in the macOS keychain (item
+  `Claude Code-credentials`) and re-reads it as Claude Code refreshes it. There
+  is no login screen, no token to paste, and no file to import
+  (`CredentialsProvider.loadClaudeCodeToken`, `SettingsView.claudeConnectionHelp`).
+- **Requirement, and it belongs in copy: Claude Code must be installed and
+  signed in.** Someone who uses only claude.ai or the desktop app has nothing
+  for Tokes to read. The numbers shown are still account-wide (§10 item 3).
+- macOS may show a keychain-access prompt the first time.
+- **Honest limitation to not paper over:** when the sign-in expires, it stays
+  expired until Claude Code next answers a prompt — Claude Code refreshes only
+  during a request. Until then Tokes shows a message saying so. Copy may say
+  Claude needs no setup; it should not say Claude "always stays connected".
+- **What copy must not claim:** that Anthropic endorses or supports this. It
+  does not — there is no sanctioned way for a third-party tool to read
+  subscription usage, and Tokes reads another app's stored sign-in to do it.
+  The accurate framing is what Tokes does *not* do: it offers no Claude login,
+  never sees prompts or code, stores no Claude credential of its own, and sends
+  the token only to Anthropic's own API to read the user's own usage.
 
 ### GitHub Copilot — real sign-in, mouse only
 
@@ -186,36 +217,10 @@ not.** Full detail in `docs/CREDENTIALS.md`.
 - Usage comes from GitHub's **documented per-user billing usage reports**.
 - Tokes stores the token pair in its **own** keychain item and refreshes it
   itself, so this path stays connected indefinitely with no further user action.
-
-### Claude — a guided export the user runs, then imports
-
-- macOS Claude Code keeps its sign-in **in the keychain only**, and Anthropic's
-  policy (Authentication and credential use, 2026-02-19) states third parties may
-  not offer Claude.ai login or route requests through subscription credentials.
-  **So Tokes never touches Anthropic's or Claude Code's credential store on the
-  user's behalf — the user is the actor at every step.**
-- Settings walks them through it: run one `security …` command in Terminal to
-  export their own sign-in to `~/.claude/tokes-credentials.json`, then **pick
-  that file in a standard open panel**. Tokes re-reads it on every poll through a
-  security-scoped bookmark, so a rotated token keeps working.
-- **Optional**: a hook snippet merged into `~/.claude/settings.json` re-exports
-  the token when a Claude Code session starts and after every reply, which is
-  what keeps the file fresh. Settings gives the exact JSON with a Copy button.
-- **Honest limitation to not paper over**: the hook fires only while Claude Code
-  is in use, so a user who doesn't use it before the exported token expires sees
-  Claude data go stale, with a message telling them what to do. This closes only if
-  Anthropic ever sanctions something; an outreach asking exactly that was sent
-  2026-08-20 with no reply yet. Copy should not imply Claude stays connected
-  automatically the way Copilot does.
-- **Manual OAuth token** paste is available for either service (stored in Tokes'
-  own keychain item). It works, but Claude tokens pasted this way last hours —
-  it is a fallback, not the path to advertise.
-- The direct (non-App Store) build additionally offers automatic sources — read
-  Claude Code's own store, or the Copilot plugin config / `gh` CLI — because it
-  is unsandboxed and those installs already exist. **These are compiled out of
-  the App Store build entirely.** I'd keep them out of landing-page copy: they
-  are legacy convenience for existing users, and the guided paths above are what
-  the product is.
+- Three other Copilot sources exist — the editor plugin's own token / `gh` CLI
+  (the default for a fresh install, because it needs no sign-in), an imported
+  Copilot config file, and a pasted GitHub token. Keep them out of landing-page
+  copy: Sign in with GitHub is the path to advertise.
 
 ### First-run defaults
 
@@ -226,8 +231,8 @@ not.** Full detail in `docs/CREDENTIALS.md`.
 | Session (5 hr) row | Shown (hide it on a plan with no 5-hour window, e.g. Claude Ultra) |
 | Model-scoped weekly row | Shown |
 | Copilot monitoring | **Off** |
-| Claude credential source | direct: Claude Code sign-in · App Store: import a file |
-| Copilot credential source | direct: editor/gh · App Store: **Sign in with GitHub** |
+| Claude credential source | Claude Code sign-in (the only one; not a setting) |
+| Copilot credential source | editor plugin / `gh` CLI (Sign in with GitHub is one click away) |
 | Copilot plan | Pro (1,500 credits) |
 | Launch at login | Off |
 
@@ -249,49 +254,52 @@ This is the strongest section of the story and every clause is checkable.
   service that issued it, and nothing else. No request bodies, no identifiers, no
   prompt content — Tokes never sees or handles conversations, code, or prompts of
   any kind.
-- **What is stored, and where**: tokens in the keychain (Tokes' own items, or the
-  user's existing store which it only reads); usage history as a local JSONL
-  file; settings in the app's preferences domain. The App Store build keeps all
-  of it inside its sandbox container.
-- **App Store build sandbox entitlements — exactly three**
-  (`packaging/appstore/Tokes.entitlements`): app sandbox, outbound network
-  client, and **read-only** access to files the user picks in an open panel.
-  No file-system access beyond that, no ability to write to a user-picked file.
-- App Privacy declaration on the store listing: **Data Not Collected**, every
-  category answered No.
+- **What is stored, and where**: GitHub tokens in Tokes' own keychain items;
+  **no Claude credential at all** — Claude Code's sign-in is read in place and
+  held only in memory; usage history as a local JSONL file; settings in the
+  app's preferences domain.
+- **What it reads that is not its own** — say this plainly rather than leave it
+  to be discovered: Claude Code's sign-in (keychain item
+  `Claude Code-credentials`, or `~/.claude/.credentials.json` where that file
+  exists), and, only if the user selects the editor source for Copilot,
+  `~/.config/github-copilot/` and the `gh` CLI's token. Read-only in every case.
+- **Tokes is not sandboxed.** The sandboxed Mac App Store build was retired on
+  2026-11-30; do not describe sandboxing or entitlements in copy.
 - Nothing here is a promise about Anthropic's or GitHub's own data practices —
   copy should not imply Tokes changes those.
 
 ## 8. Distribution, updates, requirements
 
-- **Two flavors from one MIT-licensed codebase**: a direct/Homebrew build and a
-  Mac App Store build. The App Store build is sandboxed and has every
-  foreign-credential reader compiled out (`-DTOKES_APP_STORE`), verified by a
-  committed audit script. Everything else is identical.
+- **One build, distributed through Homebrew**:
+  `brew install --cask appideasDOTcom/tap/tokes`. Publish that line exactly:
+  on Homebrew 7 or newer the full three-part name is what grants trust to a
+  third-party cask, so the shortened `brew tap …` + `brew install tokes` form
+  fails (`docs/RELEASING.md`). **There is no Mac App Store
+  version and there will not be one** — Apple's sandbox rules forbid reading
+  Claude Code's sign-in, which is the only Claude path that works without
+  setup (`docs/retired/app-store-2026-11-30.md`).
 - **System requirements: macOS 14 (Sonoma) or later.** Universal binary — Apple
   silicon and Intel, both native.
 - **Update mechanism: there is no in-app updater** (no Sparkle, no auto-update).
-  Updates arrive through the App Store, through Homebrew, or by downloading a new
+  Updates arrive through Homebrew (`brew upgrade`), or by downloading a new
   release. Don't promise automatic updates.
 
 ### What is *not* true yet — do not publish these as available
 
 Flagging these because a landing page is exactly where they would be claimed
-prematurely. All three are operator calls, not mine:
+prematurely:
 
-1. **The Mac App Store listing is not live.** Build 6 is uploaded and the version
-   record sits at PREPARE_FOR_SUBMISSION. There is no store URL to link and no
-   "Download on the Mac App Store" badge that would work.
-2. **`brew install appideasDOTcom/tap/tokes` does not work today.** The tap repo
-   exists but is empty — no cask has ever been pushed. The README documents the
-   command as though it worked; that is a known open item.
-3. **No notarized Developer ID build has ever shipped.** The two GitHub releases
-   (v1.0.0, v1.2.0) are unsigned, so a direct download today needs the
-   right-click → Open dance on first launch. A page promising a frictionless
-   direct download would be wrong until notarization happens.
+1. **The Homebrew install is live as of 1.6.0 (2026-11-30)**: the tap carries
+   the cask and the release zip is Developer ID signed and notarized. Verified
+   by `brew fetch` (download and checksum) and a dry-run install, not yet by a
+   full `brew install` on a clean Mac.
+2. **Only 1.6.0 and later are notarized.** The older release zips (v1.0.0,
+   v1.2.0) are ad-hoc signed; do not link them.
+3. **There is no Mac App Store listing and none is coming.** No store URL, no
+   badge, no "Dev Tokes" title.
 
-   What *is* available right now: the public GitHub repo, buildable from source,
-   plus those two older release zips.
+   What *is* available right now: the Homebrew cask, the notarized zip on the
+   v1.6.0 GitHub release, and the public repo, buildable from source.
 
 ## 9. Open source facts
 
@@ -300,11 +308,10 @@ prematurely. All three are operator calls, not mine:
 - **The shipped binaries contain no third-party code at all.** The one
   dependency, ViewInspector (also MIT), is a *test-only* dependency linked into
   the test target and present in no build.
-- Both distributions are built from the same public source; neither adds
-  proprietary components.
-- The test suite is committed and substantial (377 tests in the direct
-  configuration, 374 under the App Store flag as of 2026-08-20), including
-  rasterized pixel checks of the menu bar icon, and it makes **no network calls
+- The release is built from the same public source; nothing proprietary is
+  added.
+- The test suite is committed and substantial (347 tests as of 2026-11-30),
+  including rasterized pixel checks of the menu bar icon, and it makes **no network calls
   and touches no real credentials** by construction.
 
 ## 10. What I'd call genuinely differentiating
@@ -319,12 +326,13 @@ My read from the code side; weigh it against your research.
    says so, and the charts are the app's most-screenshotted surface.
 3. **It monitors the *plan*, not one client.** The Claude buckets are account-wide,
    so what it shows is what claude.ai and the desktop apps are also spending.
-4. **The credential story is an argument, not an apology.** One read-only GitHub
-   permission (Plan: read — it cannot see your code), and for Claude a path where
-   *the user* exports their own credential and Tokes never reads a foreign store.
-   Open source is what makes that checkable rather than a claim. Anyone tempted
-   to compete here has to either do the same work or quietly read a store they
-   shouldn't.
+4. **Connecting is close to nothing.** Claude needs no setup at all if Claude
+   Code is signed in; Copilot is one GitHub sign-in with a single read-only
+   permission (Plan: read — it cannot see your code). Open source is what makes
+   "read-only, sent nowhere but the vendor's own API" checkable rather than a
+   claim. **This item used to say Tokes never reads another app's credential
+   store. That is no longer true and must not be repeated** — it now reads
+   Claude Code's sign-in, by design.
 5. **It degrades honestly.** Rate limits back off instead of hammering; a failed
    provider keeps its last numbers with an accurate age rather than pretending;
    "Updated N ago" reflects the oldest data present. Small, but it is the
@@ -339,8 +347,7 @@ Neither is a defect to fix before launch (both are recorded in
 
 - **Menu bar bar fills read ~15.6 percentage points low** at magnification: the
   fill's 2.5pt corner radius on a 5pt-wide bar makes the cap a full semicircle,
-  so the eye reads the level at `h - 2.5`. Deliberately unfixed for this
-  submission because changing bar geometry invalidates the composed store frames.
+  so the eye reads the level at `h - 2.5`. Not yet fixed.
   Consequence for copy: don't write anything that asks the reader to read a
   *value* off the bars — they are a severity signal, and the number is the text.
 - **"Premium requests" and "Credits" both appear**: the Settings toggle says

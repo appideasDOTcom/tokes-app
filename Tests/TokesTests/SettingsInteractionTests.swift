@@ -37,25 +37,28 @@ final class SettingsInteractionTests: XCTestCase {
         hosts = []
         for dir in tempDirs { try? FileManager.default.removeItem(at: dir) }
         tempDirs = []
-        CredentialsProvider.deleteManualToken(service: Self.keychainService)
         CredentialsProvider.deleteManualToken(service: Self.keychainService,
                                               account: CopilotCredentialsProvider.manualAccount)
         UserDefaults.standard.removePersistentDomain(forName: bookmarksName)
         for key in [SettingsKeys.copilotEnabled, SettingsKeys.menuBarLabel,
                     SettingsKeys.showScopedWeekly, SettingsKeys.showSession,
-                    SettingsKeys.credentialSource,
                     SettingsKeys.copilotCredentialSource, SettingsKeys.refreshInterval] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         super.tearDown()
     }
 
+    /// `claudeToken` stands in for the Claude Code sign-in. It is never
+    /// optional here: the view's real loader reads the user's own keychain
+    /// item, and several tests below press the Claude Test Connection button.
     private func settingsView(session: URLSession = .shared,
+                              claudeToken: @escaping () throws -> String = { "tok" },
                               onChange: @escaping () -> Void = {}) -> SettingsView {
         SettingsView(onCredentialsChanged: onChange,
                      keychainService: Self.keychainService,
                      bookmarkDefaults: bookmarks,
-                     testSession: session)
+                     testSession: session,
+                     loadClaudeToken: claudeToken)
     }
 
     /// Installs the view in a hosting controller with no window, which is what
@@ -150,21 +153,12 @@ final class SettingsInteractionTests: XCTestCase {
 
     // MARK: - Source changes notify the app (unhosted)
 
-    func testChangingTheClaudeSourceNotifies() throws {
-        let notified = Box(0)
-        let sut = settingsView { notified.value += 1 }
-        try sut.inspect().form().callOnChange(
-            oldValue: CredentialSource.manual.rawValue,
-            newValue: CredentialSource.importedFile.rawValue, index: 0)
-        XCTAssertEqual(notified.value, 1)
-    }
-
     func testChangingTheCopilotSourceNotifies() throws {
         let notified = Box(0)
         let sut = settingsView { notified.value += 1 }
         try sut.inspect().form().callOnChange(
             oldValue: CopilotCredentialSource.manual.rawValue,
-            newValue: CopilotCredentialSource.importedFile.rawValue, index: 1)
+            newValue: CopilotCredentialSource.importedFile.rawValue, index: 0)
         XCTAssertEqual(notified.value, 1)
     }
 
@@ -212,12 +206,34 @@ final class SettingsInteractionTests: XCTestCase {
 
     // MARK: - Stateful flows (hosted)
 
+    /// The Claude section is an explanation and a button — no picker, no
+    /// token field, no import. Asserted on the live view because a control
+    /// creeping back in is exactly what this would otherwise miss.
+    func testTheClaudeSectionOffersNoCredentialControls() throws {
+        UserDefaults.standard.set(false, forKey: SettingsKeys.copilotEnabled)
+        let sut = settingsView()
+        let view = try sut.inspect()
+        XCTAssertNoThrow(try view.find(text: SettingsView.claudeConnectionHelp))
+        XCTAssertEqual(view.findAll(ViewType.SecureField.self).count, 0)
+        XCTAssertThrowsError(try view.find(button: "Save Token"))
+        XCTAssertThrowsError(try view.find(button: "Choose File…"))
+        XCTAssertThrowsError(try view.find(text: "Manual OAuth token"))
+        XCTAssertThrowsError(try view.find(text: "Import a Claude Code credentials file"))
+        // With Copilot off, the only Test Connection is Claude's.
+        XCTAssertEqual(view.findAll(ViewType.Button.self, where: {
+            (try? $0.labelView().text().string()) == "Test Connection"
+        }).count, 1)
+    }
+
+    /// What replaces the reconnect hoops: the one instruction that works.
+    func testTheClaudeHelpSaysHowAnExpiredSignInRecovers() {
+        XCTAssertTrue(SettingsView.claudeConnectionHelp.contains("send Claude Code a prompt"))
+    }
+
     @MainActor
-    func testOnAppearPopulatesBothTokenFieldsFromTheKeychain() throws {
-        _ = CredentialsProvider.saveManualToken("tok-claude", service: Self.keychainService)
+    func testOnAppearPopulatesTheCopilotTokenFieldFromTheKeychain() throws {
         _ = CredentialsProvider.saveManualToken("tok-copilot", service: Self.keychainService,
                                                 account: CopilotCredentialsProvider.manualAccount)
-        UserDefaults.standard.set(CredentialSource.manual.rawValue, forKey: SettingsKeys.credentialSource)
         UserDefaults.standard.set(true, forKey: SettingsKeys.copilotEnabled)
         UserDefaults.standard.set(CopilotCredentialSource.manual.rawValue,
                                   forKey: SettingsKeys.copilotCredentialSource)
@@ -225,36 +241,17 @@ final class SettingsInteractionTests: XCTestCase {
         host(sut)
         visit(sut) { view in
             let inputs = try view.findAll(ViewType.SecureField.self).map { try $0.input() }
-            XCTAssertEqual(inputs, ["tok-claude", "tok-copilot"])
-        }
-    }
-
-    @MainActor
-    func testSaveTokenWritesTheKeychainAndShowsSaved() throws {
-        UserDefaults.standard.set(CredentialSource.manual.rawValue, forKey: SettingsKeys.credentialSource)
-        let notified = Box(0)
-        let sut = settingsView { notified.value += 1 }
-        host(sut)
-        visit(sut) { view in
-            try view.find(ViewType.SecureField.self).setInput("fresh-token")
-        }
-        visit(sut) { view in
-            try view.find(button: "Save Token").tap()
-        }
-        XCTAssertEqual(CredentialsProvider.readManualToken(service: Self.keychainService), "fresh-token")
-        XCTAssertEqual(notified.value, 1)
-        visit(sut) { view in
-            XCTAssertNoThrow(try view.find(text: "Saved"))
+            XCTAssertEqual(inputs, ["tok-copilot"])
         }
     }
 
     @MainActor
     func testCopilotSaveTokenWritesItsOwnSlotOnly() throws {
-        UserDefaults.standard.set(CredentialSource.importedFile.rawValue, forKey: SettingsKeys.credentialSource)
         UserDefaults.standard.set(true, forKey: SettingsKeys.copilotEnabled)
         UserDefaults.standard.set(CopilotCredentialSource.manual.rawValue,
                                   forKey: SettingsKeys.copilotCredentialSource)
-        let sut = settingsView()
+        let notified = Box(0)
+        let sut = settingsView { notified.value += 1 }
         host(sut)
         visit(sut) { view in
             try view.find(ViewType.SecureField.self).setInput("cop-fresh")
@@ -265,31 +262,12 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(CredentialsProvider.readManualToken(service: Self.keychainService,
                                                            account: CopilotCredentialsProvider.manualAccount),
                        "cop-fresh")
-        XCTAssertNil(CredentialsProvider.readManualToken(service: Self.keychainService))
-    }
-
-    @MainActor
-    func testForgetClearsTheImportAndNotifies() throws {
-        UserDefaults.standard.set(CredentialSource.importedFile.rawValue, forKey: SettingsKeys.credentialSource)
-        let dir = TestFixtures.tempDirectory()
-        tempDirs.append(dir)
-        let fileURL = dir.appendingPathComponent("creds.json")
-        try Data(#"{"claudeAiOauth":{"accessToken":"tok"}}"#.utf8).write(to: fileURL)
-        let claudeFile = ImportedCredentialFile(defaultsKey: SettingsKeys.claudeCredentialFile,
-                                                describing: "Claude Code credentials",
-                                                defaults: bookmarks)
-        try claudeFile.store(fileURL)
-
-        let notified = Box(0)
-        let sut = settingsView { notified.value += 1 }
-        host(sut)
-        visit(sut) { view in
-            try view.find(button: "Forget").tap()
-        }
-        XCTAssertFalse(claudeFile.hasImport)
+        // The retired Claude slot shares this service and must stay empty.
+        XCTAssertNil(CredentialsProvider.readManualToken(
+            service: Self.keychainService, account: CredentialsProvider.legacyManualAccount))
         XCTAssertEqual(notified.value, 1)
         visit(sut) { view in
-            XCTAssertThrowsError(try view.find(button: "Forget"))
+            XCTAssertNoThrow(try view.find(text: "Saved"))
         }
     }
 
@@ -299,25 +277,44 @@ final class SettingsInteractionTests: XCTestCase {
 
     @MainActor
     func testTestConnectionShowsTheVerdictFromARealFetch() throws {
-        UserDefaults.standard.set(CredentialSource.manual.rawValue, forKey: SettingsKeys.credentialSource)
-        _ = CredentialsProvider.saveManualToken("tok", service: Self.keychainService)
         let body = threeLimits
+        let authorization = Box<String?>(nil)
         MockURLProtocol.handler = { request in
-            (HTTPURLResponse(url: request.url!, statusCode: 200,
-                             httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+            authorization.value = request.value(forHTTPHeaderField: "Authorization")
+            return (HTTPURLResponse(url: request.url!, statusCode: 200,
+                                    httpVersion: nil, headerFields: nil)!, Data(body.utf8))
         }
-        let sut = settingsView(session: mockSession())
+        let sut = settingsView(session: mockSession(), claudeToken: { "from-claude-code" })
         host(sut)
         visit(sut) { view in
             try view.find(button: "Test Connection").tap()
         }
         XCTAssertTrue(awaitText(sut, "Connected — 3 limits reported"))
+        // The button uses the view's injected loader — the seam that keeps a
+        // press here from reading the real Claude Code sign-in.
+        XCTAssertEqual(authorization.value, "Bearer from-claude-code")
+    }
+
+    @MainActor
+    func testTestConnectionWithNoClaudeCodeSignInSaysSo() throws {
+        let requests = Box(0)
+        MockURLProtocol.handler = { request in
+            requests.value += 1
+            return (HTTPURLResponse(url: request.url!, statusCode: 200,
+                                    httpVersion: nil, headerFields: nil)!, Data())
+        }
+        let sut = settingsView(session: mockSession(),
+                               claudeToken: { throw CredentialError.notFound })
+        host(sut)
+        visit(sut) { view in
+            try view.find(button: "Test Connection").tap()
+        }
+        XCTAssertTrue(awaitText(sut, CredentialError.notFound.errorDescription!))
+        XCTAssertEqual(requests.value, 0)
     }
 
     @MainActor
     func testTestConnectionFailureSurfacesTheError() throws {
-        UserDefaults.standard.set(CredentialSource.manual.rawValue, forKey: SettingsKeys.credentialSource)
-        _ = CredentialsProvider.saveManualToken("tok", service: Self.keychainService)
         MockURLProtocol.handler = { request in
             (HTTPURLResponse(url: request.url!, statusCode: 401,
                              httpVersion: nil, headerFields: nil)!, Data())
@@ -327,22 +324,14 @@ final class SettingsInteractionTests: XCTestCase {
         visit(sut) { view in
             try view.find(button: "Test Connection").tap()
         }
-        // The copy differs by flavor: the App Store build cannot read Claude
-        // Code, so it must not tell anyone to open it. Assert the shipped string
-        // for THIS build rather than relaxing the match.
-        #if TOKES_APP_STORE
         XCTAssertTrue(awaitText(
-            sut, "Not authorized — the token may have expired. Paste a current one in Settings."))
-        #else
-        XCTAssertTrue(awaitText(
-            sut, "Not authorized — open Claude Code to refresh your login, or set a token in Settings."))
-        #endif
+            sut, "Not authorized — your Claude Code sign-in has expired. "
+                + "Send Claude Code a prompt and it will refresh itself."))
     }
 
-    /// A stored source value this build has never heard of must act like
-    /// manual-with-no-token: an inline error, and no network traffic at all.
-    func testAnUnknownStoredSourceFallsBackToManualWithoutFetching() throws {
-        UserDefaults.standard.set("bogus", forKey: SettingsKeys.credentialSource)
+    /// A stored Copilot source value this build has never heard of must act
+    /// like manual-with-no-token: an inline error, and no network traffic.
+    func testAnUnknownStoredCopilotSourceFallsBackToManualWithoutFetching() throws {
         UserDefaults.standard.set(true, forKey: SettingsKeys.copilotEnabled)
         UserDefaults.standard.set("bogus", forKey: SettingsKeys.copilotCredentialSource)
         let requests = Box(0)
@@ -354,33 +343,31 @@ final class SettingsInteractionTests: XCTestCase {
         let sut = settingsView(session: mockSession())
         // The per-source controls also read the unknown value and must fall
         // back to the manual arm (a SecureField), not render nothing.
-        XCTAssertEqual(try sut.inspect().findAll(ViewType.SecureField.self).count, 2)
-        for button in try sut.inspect().findAll(ViewType.Button.self, where: {
+        XCTAssertEqual(try sut.inspect().findAll(ViewType.SecureField.self).count, 1)
+        let buttons = try sut.inspect().findAll(ViewType.Button.self, where: {
             (try? $0.labelView().text().string()) == "Test Connection"
-        }) {
-            try button.tap()
-        }
+        })
+        XCTAssertEqual(buttons.count, 2)
+        try buttons.last?.tap()  // Copilot's; Claude's comes first
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertEqual(requests.value, 0)
     }
 
     @MainActor
     func testOnAppearNormalizesUnknownStoredValues() throws {
-        UserDefaults.standard.set("bogus", forKey: SettingsKeys.credentialSource)
         UserDefaults.standard.set("bogus", forKey: SettingsKeys.copilotCredentialSource)
         UserDefaults.standard.set("bogus", forKey: SettingsKeys.menuBarLabel)
         let sut = settingsView()
         host(sut)
         visit(sut) { _ in }
-        XCTAssertEqual(UserDefaults.standard.string(forKey: SettingsKeys.credentialSource),
-                       CredentialSource.manual.rawValue)
         XCTAssertEqual(UserDefaults.standard.string(forKey: SettingsKeys.copilotCredentialSource),
                        CopilotCredentialSource.manual.rawValue)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: SettingsKeys.menuBarLabel),
+                       MenuBarLabel.off.rawValue)
     }
 
     @MainActor
     func testCopilotForgetClearsItsOwnImport() throws {
-        UserDefaults.standard.set(CredentialSource.manual.rawValue, forKey: SettingsKeys.credentialSource)
         UserDefaults.standard.set(true, forKey: SettingsKeys.copilotEnabled)
         UserDefaults.standard.set(CopilotCredentialSource.importedFile.rawValue,
                                   forKey: SettingsKeys.copilotCredentialSource)
@@ -403,7 +390,6 @@ final class SettingsInteractionTests: XCTestCase {
 
     @MainActor
     func testCopilotTestConnectionFailureReadsAsAFailure() throws {
-        UserDefaults.standard.set(CredentialSource.importedFile.rawValue, forKey: SettingsKeys.credentialSource)
         UserDefaults.standard.set(true, forKey: SettingsKeys.copilotEnabled)
         UserDefaults.standard.set(CopilotCredentialSource.manual.rawValue,
                                   forKey: SettingsKeys.copilotCredentialSource)
@@ -427,7 +413,6 @@ final class SettingsInteractionTests: XCTestCase {
 
     @MainActor
     func testCopilotTestConnectionShowsTheVerdict() throws {
-        UserDefaults.standard.set(CredentialSource.importedFile.rawValue, forKey: SettingsKeys.credentialSource)
         UserDefaults.standard.set(true, forKey: SettingsKeys.copilotEnabled)
         UserDefaults.standard.set(CopilotCredentialSource.manual.rawValue,
                                   forKey: SettingsKeys.copilotCredentialSource)
