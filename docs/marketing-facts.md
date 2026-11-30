@@ -17,6 +17,14 @@ the Mac App Store build and the Claude import/export path: §1, §5 (Settings),
 never reads a foreign store", the three-entitlement sandbox, a Mac App Store
 badge — is now false and must come out of copy.**
 
+**Updated on 2026-11-30 against commit `7a45af5` — the `v1.6.1` tag
+(marketing version **1.6.1**, `CFBundleVersion` **9**) — for the in-app
+updater.** §4 (popover, right-click menu, Settings), §7 (the host list and what
+is transmitted) and §8 (update mechanism) were re-derived from the source at
+that commit; nothing else was re-read. The one claim a consumer must change: §8
+used to say "there is no in-app updater — don't promise automatic updates".
+From 1.6.1 there is one; read §8 for exactly what may be promised.
+
 **Do not source claims from `README.md`.** It is a summary, with no source
 reference per claim, and it has drifted from the mechanism once already (it
 described the pre-build-6 credential story until 1.4.4 rewrote the section).
@@ -131,7 +139,12 @@ Off by default; one toggle in Settings turns it on.
   also grows an **"Open Settings…"** button — an error before any data is a
   setup problem, and the fix is put in front of the user rather than behind the
   gear.
-- **Right-click** the menu bar item: Refresh Now / Settings… / Quit Tokes.
+- When a newer Tokes has been found, a blue banner under the header reads
+  **"Tokes 1.6.2 is available"** with an **Update…** button. The button opens
+  Settings; nothing installs from the popover (`PopoverView.updateBanner`,
+  `UpdateModel.bannerText`).
+- **Right-click** the menu bar item: Refresh Now / Settings… / Check for
+  Updates… / Quit Tokes.
 
 ### Charts and history (`HistoryStore.swift`, `UsageChart.swift`)
 
@@ -148,16 +161,21 @@ Off by default; one toggle in Settings turns it on.
 
 ### Settings (`SettingsView.swift`)
 
-Four sections: **Claude Connection**, **GitHub Copilot**, **Behavior**, and a
-version footer that reads e.g. `Tokes 1.6.0`. The Claude section has **no
-controls** — an explanation and a Test Connection button — because there is
-nothing to configure (§6).
+Four sections, in this order: **Updates**, **Claude Connection**, **GitHub
+Copilot**, **Behavior**. The Claude section has **no controls** — an explanation and a Test
+Connection button — because there is nothing to configure (§6).
 
 - Both connection sections have a **Test Connection** button that resolves
   credentials, performs a real fetch, and reports pass/fail inline.
 - Behavior: refresh interval (30 s / 1 min / 2 min / 5 min / 15 min), *Show in
   menu bar* picker, *Show model-specific weekly limit* toggle, *Launch at login*
   (real `SMAppService` login item, not a hack).
+- Updates (`Views/UpdateSection.swift`, 1.6.1+): the running version (e.g.
+  `Tokes 1.6.1`), a **Check for Updates** button, one status line ("Tokes is up
+  to date." / "Tokes 1.6.2 is available." / the reason a check or install
+  failed), an **Install and Relaunch** button and a **What's New** link to the
+  GitHub release — both only while an update is on offer — and a *Check for
+  updates automatically* toggle, on by default. See §8.
 
 ### First run
 
@@ -249,11 +267,31 @@ This is the strongest section of the story and every clause is checkable.
   - `https://api.github.com/copilot_internal/user` — legacy editor-token path only
   - `https://github.com/login/device/code` and `/login/oauth/access_token`, and
     `https://api.github.com/user` — GitHub sign-in only
+  - `https://api.github.com/repos/appideasDOTcom/tokes-app/releases/latest` —
+    the update check (1.6.1+). **This one is on by default**: once at launch
+    and once a day, until the user turns off *Check for updates
+    automatically*; with that off, only when they press Check for Updates.
+  - `https://github.com/appideasDOTcom/tokes-app/releases/download/…` — the
+    update itself, **only when the user clicks Install and Relaunch**. GitHub
+    answers with a redirect and serves the file from
+    `release-assets.githubusercontent.com` (measured 2026-11-30; that host is
+    GitHub's choice and not in the binary).
   That is the entire list. Nothing is sent anywhere else, including to us.
+  **A claim that needs care since 1.6.1:** the update check is the one request
+  Tokes makes that is not on behalf of a service the user monitors, and it is
+  on by default — so "Tokes only talks to the services you connect" is no
+  longer exact, and a user with Copilot off now still contacts
+  `api.github.com`. "No appideas.com endpoint" and "no server of ours" remain
+  true: the update feed is the public GitHub repository.
 - **What is transmitted**: a bearer token in an `Authorization` header to the
   service that issued it, and nothing else. No request bodies, no identifiers, no
   prompt content — Tokes never sees or handles conversations, code, or prompts of
-  any kind.
+  any kind. **The update check and download carry no token at all** — not the
+  user's GitHub token even when Copilot monitoring has one — and no identifier,
+  and do not say which version is asking: the `User-Agent` is the constant
+  `Tokes/1.0` (`GitHubReleaseClient.latestRelease`, pinned by
+  `testAsksGitHubForTheLatestReleaseAnonymously`). GitHub necessarily sees the
+  requesting IP address, as any web server does.
 - **What is stored, and where**: GitHub tokens in Tokes' own keychain items;
   **no Claude credential at all** — Claude Code's sign-in is read in place and
   held only in memory; usage history as a local JSONL file; settings in the
@@ -280,9 +318,35 @@ This is the strongest section of the story and every clause is checkable.
   setup (`docs/retired/app-store-2026-11-30.md`).
 - **System requirements: macOS 14 (Sonoma) or later.** Universal binary — Apple
   silicon and Intel, both native.
-- **Update mechanism: there is no in-app updater** (no Sparkle, no auto-update).
-  Updates arrive through Homebrew (`brew upgrade`), or by downloading a new
-  release. Don't promise automatic updates.
+- **Update mechanism (1.6.1+): Tokes updates itself, from inside the app.**
+  Settings → Updates → **Check for Updates**, then **Install and Relaunch**:
+  it downloads the new release, verifies it, replaces itself and restarts. No
+  Terminal, no Homebrew command, no download page
+  (`UpdateModel.swift`, `UpdateInstaller.swift`). What copy may and may not
+  say:
+  - **May say**: "updates itself", "one click to update", "checks for updates
+    automatically" (at launch and daily, with a toggle to turn it off), "tells
+    you in the menu bar popover when a new version is out".
+  - **Must not say "installs updates automatically" or "silent updates".**
+    Finding an update is automatic; installing one always takes the user's
+    click (`testNothingIsInstalledWithoutBeingAsked`).
+  - **May say, and it is the differentiating part**: an update is installed
+    only if it is signed by APPideas' Apple Developer ID and notarized by
+    Apple, and is newer than the copy running — checked by macOS's own
+    code-signing machinery, not by a checksum from the download server
+    (`CodeSignature.releaseRequirement`). A tampered or re-signed download is
+    refused and the installed copy is left untouched.
+  - It is built in: no updater framework (no Sparkle), so "the shipped
+    binaries contain no third-party code" (§9) still holds.
+  - **1.6.0 does not have it.** A 1.6.0 user updates once more through
+    Homebrew (`brew upgrade --cask appideasDOTcom/tap/tokes`); every release
+    after that reaches them in the app. Do not tell 1.6.0 users to look for a
+    button that is not there.
+  - A user whose account cannot write to the folder Tokes is in (a standard,
+    non-admin account with Tokes in `/Applications`) is told an administrator
+    must install the update. Don't promise it works without admin rights.
+  - Homebrew still works for a fresh install and is unaffected: the cask is
+    marked `auto_updates`, so `brew upgrade` leaves Tokes to update itself.
 
 ### What is *not* true yet — do not publish these as available
 
@@ -298,8 +362,10 @@ prematurely:
 3. **There is no Mac App Store listing and none is coming.** No store URL, no
    badge, no "Dev Tokes" title.
 
-   What *is* available right now: the Homebrew cask, the notarized zip on the
-   v1.6.0 GitHub release, and the public repo, buildable from source.
+   What *is* available right now: the Homebrew cask, the notarized zips on
+   the v1.6.0 and v1.6.1 GitHub releases (1.6.1 is the current one, published
+   2026-11-30, and the first with the in-app updater), and the public repo,
+   buildable from source.
 
 ## 9. Open source facts
 
@@ -310,7 +376,7 @@ prematurely:
   the test target and present in no build.
 - The release is built from the same public source; nothing proprietary is
   added.
-- The test suite is committed and substantial (347 tests as of 2026-11-30),
+- The test suite is committed and substantial (433 tests at 1.6.1, 2026-11-30),
   including rasterized pixel checks of the menu bar icon, and it makes **no network calls
   and touches no real credentials** by construction.
 

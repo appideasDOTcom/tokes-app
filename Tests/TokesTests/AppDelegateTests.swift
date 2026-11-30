@@ -29,6 +29,10 @@ final class AppDelegateTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: SettingsKeys.legacyCredentialSource))
         XCTAssertTrue(defaults.bool(forKey: SettingsKeys.showScopedWeekly))
         XCTAssertTrue(defaults.bool(forKey: SettingsKeys.showSession))
+        // Automatic update checks are on for a fresh install, and the model
+        // agrees with the registered default when nothing is stored.
+        XCTAssertEqual(defaults.object(forKey: SettingsKeys.automaticUpdateChecks) as? Bool, true)
+        XCTAssertTrue(UpdateModel.automaticChecksEnabled(in: defaults))
     }
 
     func testMigrationCarriesTheOldToggleOver() {

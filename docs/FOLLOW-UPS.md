@@ -12,7 +12,49 @@ build was retired today and distribution is Homebrew-only
 Code's own sign-in (`CREDENTIALS.md`). Suite green at **347**, one
 configuration.
 
+**1.6.1 / `CFBundleVersion` 9 is released (2026-11-30, tag `v1.6.1` at
+`7a45af5`)** — the in-app updater: Settings → Updates, the launch-and-daily
+check, Install and Relaunch (`RELEASING.md`, *In-app updates*). Published by
+`scripts/publish.sh`, whose create-the-release branch ran for the first time
+and worked; `scripts/e2e-update.sh` then passed `0.0.1 -> 1.6.1` against the
+published zip. By the operator's decision 1.6.1 was published as itself, an
+exception to the even/odd rule; a small maintenance release follows as 1.6.2.
+Suite green at **433** (347 at 1.6.0); a mutation pass over the updater's
+checks left no survivor (51 of 51 turned a test red).
+
 ---
+
+## The in-app updater (1.6.1)
+
+- [ ] **Nobody has yet pressed the real buttons in a real window.** The
+      update code path is proven end to end (`e2e-update.sh`), the buttons are
+      proven to call it (`UpdateViewTests`, through ViewInspector), and the
+      real app binary is proven to find an update at launch (debug log, a
+      0.0.1-stamped build). What no automated run did is click *Check for
+      Updates* and *Install and Relaunch* in the live Settings window — that
+      needs Accessibility permission the agent's shell does not have.
+      `scripts/e2e-update.sh --manual` opens a real Tokes stamped 0.0.1 for
+      exactly this; it takes a minute. Done when the operator has watched it
+      restart as the published version.
+
+- [ ] **1.6.1 -> 1.6.2 is the first update anyone takes through the app.**
+      Until 1.6.2 exists, the only "newer release" a real 1.6.1 can meet is
+      none. When 1.6.2 is published, update the operator's own installed
+      1.6.1 from Settings before telling anyone else to, and confirm two
+      things the scratch-directory e2e cannot: the swap works in
+      `/Applications` on a Homebrew-installed, quarantined bundle, and
+      *Launch at login* still points at the app afterwards.
+
+- [ ] **A standard (non-admin) user cannot self-update a copy in
+      `/Applications`.** They are told an administrator must install it, which
+      is true but is not "no difficulty". The honest fix is an authorization
+      prompt for the swap; not built, because Homebrew itself needs an admin
+      account to have installed the cask there in the first place. Revisit if
+      anyone reports it.
+
+- [ ] **The installer holds the whole zip in memory** (`session.data`), fine
+      at 2.6 MB and capped at 200 MB. If the app ever grows, switch to a
+      download task and a streamed digest.
 
 ## After the first Homebrew release
 
@@ -22,30 +64,6 @@ configuration.
       checksum passes, a `--dry-run` install resolves, and the zip is
       notarized. Not done: an actual install and first launch from
       `/Applications`.
-
-- [ ] **Decide whether CI should build the notarized zip.** Adding the five
-      secrets listed in `RELEASING.md` makes CI's own zip notarized. Optional:
-      `scripts/publish.sh` replaces CI's zip with a locally notarized one
-      either way. The signing step in `build.yml` has never executed.
-
-- [ ] **Release notes must tell 1.4.x users two things** Tokes cannot do for
-      them: remove the `SessionStart`/`Stop` hook entries from
-      `~/.claude/settings.json` if they installed them, and delete
-      `~/.claude/tokes-credentials.json`, which holds an OAuth token nothing
-      reads any more. And anyone with the TestFlight / App Store build must
-      delete `/Applications/Tokes.app` first — the cask will not overwrite it.
-      *The operator's own Mac is clean (2026-11-30): no hook was installed,
-      and the credentials file and the App Store build have been deleted.*
-
-- [ ] **`product.facts` and `docs/marketing-facts.md` are behind this change.**
-      The doc was updated in the same pass for the credential story, but its
-      provenance line cannot name a commit that does not exist yet, and the
-      channel contract was not touched. After the operator commits: move the
-      provenance line to that SHA, bump `product.facts` (Claude connection is
-      automatic; no App Store path, ever; Homebrew is the install path; the
-      `availability_status` block), and message `appideas-designer` — a version
-      bump alone is not notice (playbook §5). The designer should also hear
-      that `assets.store_frames` no longer has a store to serve.
 
 ## Operator-only cleanup (web UI, not scriptable from here)
 
@@ -79,7 +97,14 @@ configuration.
 - [ ] **The Settings window is taller than its content.** The Claude section
       lost its picker and per-source controls, but the form is still framed at
       460x620 because the Copilot section needs the room when it is fully
-      open. With Copilot off there is visible slack at the bottom.
+      open. With Copilot off there is visible slack at the bottom. *(1.6.1 used that slack
+      up: the Updates section is first in the form — at the bottom its Install
+      button was below the fold — and with Copilot off the last Behavior row,
+      Launch at login, now sits on the fold and needs a nudge of scroll; while
+      an update is on offer the section is two rows taller still. Making the
+      form ~40pt taller would fit the idle state. Not done here for the same
+      reason as the rest of this item: 460x620 is written into the designer's
+      capture harness and the `visual-verify` skill.)*
 
 - [ ] **Copilot copy still says "premium requests" in two places that can now
       contradict the row they describe.** GitHub replaced premium requests with
@@ -130,8 +155,10 @@ configuration.
 
 ## Channel contracts
 
-**Call `get_contract` rather than trusting this line.** As of 2026-11-02:
+**Call `get_contract` rather than trusting this line.** As of 2026-11-30:
 `assets.app_icon` v2 (designer), `build.app_icon` v3 (ours),
-`assets.store_frames` (designer), `product.facts` v2 (ours). `product.facts` is
-known stale as of 2026-11-30 — see above. The icon contracts are unaffected:
-the icon pipeline did not change.
+`assets.store_frames` (designer — it no longer has a store to serve; the
+designer was told with the v3 notice), `product.facts` **v3** (ours, rewritten
+at the 1.6.1 release: Homebrew-only, Claude Code sign-in, the in-app updater,
+the current host list). The icon contracts are unaffected: the icon pipeline
+did not change.

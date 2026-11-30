@@ -2,14 +2,15 @@
 # Packages a distributable release zip of Tokes.app.
 #
 # Usage:
-#   scripts/release.sh           # ad-hoc signed (CI without signing secrets)
+#   scripts/release.sh           # ad-hoc signed, for a local zip
 #   scripts/release.sh --dist    # Developer ID signed, notarized, stapled
 #
 # --dist takes no arguments and no secrets, the same way the old App Store
 # pipeline did: the Developer ID identity is discovered in the login keychain,
 # and notarization authenticates with the App Store Connect API key named in
 # packaging/appstore/asc-credentials.env (git-ignored; see the .example) or in
-# the environment (ASC_KEY_ID / ASC_ISSUER_ID / ASC_P8 — how CI passes it).
+# the environment (ASC_KEY_ID / ASC_ISSUER_ID / ASC_P8 — how scripts/publish.sh
+# passes it into its clean export of the tag, which has no credentials file).
 # Overrides, for a keychain with more than one candidate or a notarytool
 # keychain profile:
 #   --sign "Developer ID Application: Name (TEAMID)"
@@ -23,7 +24,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CREDS=packaging/appstore/asc-credentials.env
-# Environment wins over the file, so CI can inject without one.
+# Environment wins over the file, so publish.sh can inject without one.
 ENV_KEY_ID="${ASC_KEY_ID:-}"; ENV_ISSUER_ID="${ASC_ISSUER_ID:-}"; ENV_P8="${ASC_P8:-}"
 # shellcheck disable=SC1090
 [[ -f "$CREDS" ]] && source "$CREDS"

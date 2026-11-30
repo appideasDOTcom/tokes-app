@@ -30,6 +30,7 @@ enum DebugLog {
 final class StatusItemController: NSObject {
     private let state: AppState
     private let poller: UsagePoller
+    private let updates: UpdateModel
     /// Internal (not private) so tests can reach the real button and remove
     /// the item from the bar when they finish.
     let statusItem: NSStatusItem
@@ -45,9 +46,10 @@ final class StatusItemController: NSObject {
     private var clickMonitors: [Any] = []
 
     /// Builds the status item, popover, and state subscriptions.
-    init(state: AppState, poller: UsagePoller) {
+    init(state: AppState, poller: UsagePoller, updates: UpdateModel = UpdateModel()) {
         self.state = state
         self.poller = poller
+        self.updates = updates
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
 
@@ -65,6 +67,7 @@ final class StatusItemController: NSObject {
         popover.behavior = .applicationDefined
         popover.contentViewController = NSHostingController(rootView: PopoverView(
             state: state,
+            updates: updates,
             onHoverChanged: { [weak self] inside in self?.popoverHoverChanged(inside) },
             onSettings: { [weak self] in self?.openSettings() },
             onRefresh: { [weak self] in self?.poller.refreshNow() },
@@ -410,7 +413,7 @@ final class StatusItemController: NSObject {
 
     // MARK: - Context menu
 
-    /// The right-click menu: Refresh / Settings / Quit. Built apart from
+    /// The right-click menu: Refresh / Settings / Check for Updates / Quit. Built apart from
     /// `showContextMenu` so its wiring is assertable without popping a menu.
     func contextMenu() -> NSMenu {
         let menu = NSMenu()
@@ -420,6 +423,9 @@ final class StatusItemController: NSObject {
         let settings = NSMenuItem(title: "Settings…", action: #selector(settingsAction), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
+        let update = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdatesAction), keyEquivalent: "")
+        update.target = self
+        menu.addItem(update)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Tokes", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         return menu
@@ -442,6 +448,12 @@ final class StatusItemController: NSObject {
         openSettings()
     }
 
+    /// Context-menu action: open Settings, where the answer is shown, and ask.
+    @objc private func checkForUpdatesAction() {
+        openSettings()
+        Task { @MainActor in updates.checkNow() }
+    }
+
     // MARK: - Settings window
 
     /// Opens the Settings window, creating it on first use, and brings it up
@@ -451,7 +463,8 @@ final class StatusItemController: NSObject {
         closePopover()
         if settingsWindow == nil {
             let hosting = NSHostingController(rootView: SettingsView(
-                onCredentialsChanged: { [weak self] in self?.poller.credentialsChanged() }))
+                onCredentialsChanged: { [weak self] in self?.poller.credentialsChanged() },
+                updates: updates))
             let window = NSWindow(contentViewController: hosting)
             window.title = "Tokes Settings"
             window.styleMask = [.titled, .closable, .miniaturizable]

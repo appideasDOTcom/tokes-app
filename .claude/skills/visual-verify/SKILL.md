@@ -123,6 +123,53 @@ string, and `PopoverView.offersSettingsShortcut` is a pure static func — than
 to photograph. Reach for a capture only when the question is genuinely about
 layout.
 
+### The Updates section and the popover's update banner (1.6.1+)
+
+Both render from an `UpdateModel`, and every state is reachable with no
+network and no install by scripting the model's two seams in the harness:
+
+```swift
+struct ScriptedChecker: UpdateChecking {
+    let result: Result<ReleaseInfo, Error>
+    func latestRelease() async throws -> ReleaseInfo { try result.get() }
+}
+struct FailingInstaller: UpdateInstalling {
+    func install(_ r: ReleaseInfo, replacing c: AppVersion) async throws -> URL {
+        throw UpdateError.signature("code failed to satisfy specified code requirement(s)")
+    }
+}
+
+let m = UpdateModel()
+m.currentVersion = AppVersion("1.6.1")
+m.defaults = scratchDefaults                 // never .standard
+m.installer = FailingInstaller()
+m.relaunch = { _ in }; m.terminate = {}      // the defaults END THE PROCESS
+m.checker = ScriptedChecker(result: .success(release("1.6.2")))
+m.checkNow(); await m.settle()               // -> phase .available
+// m.installAndRelaunch(); await m.settle()  // -> phase .failed(...), offer kept
+```
+
+Then `SettingsView(onCredentialsChanged: {}, updates: m, keychainService:
+"com.appideas.tokes.tests", bookmarkDefaults: scratchDefaults, loadClaudeToken:
+{ "tok" }, setLaunchAtLogin: { _ in }, launchAtLoginStatus: { false })` and
+`PopoverView(state:, updates: m, …)`. States worth a frame: idle (model never
+asked), up to date (`release("1.6.1")`), available, a failed check
+(`.failure(UpdateError.rateLimited)`), a failed install. Drive it from a
+`Task { @MainActor in … }` before `app.run()` - `settle()` is async.
+
+- **No scrolling needed: Updates is the first section**, so an unscrolled
+  460x620 hosted capture shows it whole in every state. It is first *because*
+  of a capture: at the bottom, the render showed the Install button below the
+  fold. (In that same harness the scroll-to-bottom snippet above did not move
+  the form; the cause was not investigated because the section moved instead.
+  If you need Behavior in frame, verify the scroll took before trusting the
+  picture.)
+- The banner's `Update…` button is an ordinary bordered button and the banner
+  renders correctly on the hosted path. Size the hosting view from
+  `fittingSize`: the popover is 48pt taller with the banner than without.
+- `scripts/screenshots.sh` passes no `updates:`; its Settings frames show the
+  idle Updates section with the version of whatever built the harness.
+
 ## Before building a harness: the popovers are already rendered, both ways
 
 `scripts/screenshots.sh` writes every app state to

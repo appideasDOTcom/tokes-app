@@ -1,9 +1,12 @@
 import SwiftUI
 
-/// Popover content: header actions, optional error banner, a section per limit,
-/// and a footer.
+/// Popover content: header actions, optional update and error banners, a
+/// section per limit, and a footer.
 struct PopoverView: View {
     @ObservedObject var state: AppState
+    /// Software update state; only `available` is read here. The default is
+    /// an inert model that never has anything to offer.
+    @ObservedObject var updates = UpdateModel()
     @AppStorage(SettingsKeys.showScopedWeekly) private var showScopedWeekly = true
     @AppStorage(SettingsKeys.showSession) private var showSession = true
     let onHoverChanged: (Bool) -> Void
@@ -14,6 +17,9 @@ struct PopoverView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            if let update = UpdateModel.bannerText(available: updates.available) {
+                updateBanner(update)
+            }
             if let error = state.errorMessage {
                 errorBanner(error)
                 if Self.offersSettingsShortcut(snapshot: state.snapshot,
@@ -124,6 +130,27 @@ struct PopoverView: View {
             Text("Tokes")
                 .font(.caption2).foregroundStyle(.quaternary)
         }
+    }
+
+    /// "A newer Tokes is available", with the door to installing it. The
+    /// button opens Settings rather than installing from here: the install's
+    /// progress and any failure are reported there, and a popover that closes
+    /// when the pointer leaves is the wrong place to report either.
+    private func updateBanner(_ message: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.down.circle.fill")
+                .foregroundStyle(.blue)
+                .font(.caption)
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Update…", action: onSettings)
+                .controlSize(.small)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
     }
 
     /// Inline warning banner for fetch errors.

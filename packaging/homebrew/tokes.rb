@@ -17,6 +17,10 @@ cask "tokes" do
     strategy :github_latest
   end
 
+  # Tokes updates itself from Settings (1.6.1 on). This tells Homebrew so:
+  # `brew upgrade` leaves it alone unless asked with --greedy, instead of
+  # replacing a copy the app has already moved past.
+  auto_updates true
   depends_on macos: :sonoma
 
   app "Tokes.app"

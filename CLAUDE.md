@@ -83,6 +83,91 @@ Hard-won gotchas from building this app. Read before debugging UI or logging iss
   user-picked plan allowance (GitHub doesn't report entitlement); and the history series
   id stays `copilot_premium` on both meters so history survives a premium-requests →
   AI-credits migration.
+- **Tokes updates itself (1.6.1+), with its own ~400 lines — no Sparkle, no
+  appcast, no extra key.** The operator chose this over Sparkle on 2026-11-30
+  (offered both): no third-party binary in the bundle, no EdDSA key that
+  lives on one Mac, no appcast to host, and everything testable. Don't
+  propose Sparkle as a cleanup. `UpdateChecker.swift` (GitHub `releases/latest`,
+  anonymous), `UpdateInstaller.swift` (download, verify, swap, relaunch),
+  `UpdateModel.swift` (state machine + the launch-and-daily schedule),
+  `Views/UpdateSection.swift`. `docs/RELEASING.md` § *In-app updates* is the
+  reference; read it before touching how a release is named or published,
+  because **the GitHub release is now every installed copy's update feed, live
+  the moment `publish.sh` creates it.** The parts that are easy to get wrong:
+  - **The trust decision is `CodeSignature.releaseRequirement` and nothing
+    else** — Developer ID chain, team `636YZVZ34J`, the bundle id, `notarized`.
+    The size and sha256 checks are transport checks: an attacker who controls
+    the feed controls the checksum too (there is a test built on exactly
+    that). Never "simplify" verification down to the digest, and never derive
+    the team from the running copy — an ad-hoc dev build has none and must
+    hold updates to the same bar.
+  - **The team ID is compiled into every copy in the field.** A release signed
+    under a different team is refused by all of them, forever. Certificate
+    renewal under the same team is fine.
+  - **Nothing installs without a click.** A check only sets `available`;
+    `installAndRelaunch()` is the single path to the installer. The operator
+    chose this over silent installs (2026-11-30); don't add an auto-install.
+  - **`UpdateModel`'s defaults end the process.** `terminate` is
+    `NSApp.terminate` and `relaunch` spawns a real helper, so a test that
+    reaches a successful install with either left at its default kills the
+    test runner. Build models through `UpdateHarness` (`UpdateModelTests`),
+    which stubs both. A default-constructed `UpdateModel()` is otherwise inert
+    — views take one as a default argument — and makes no request until
+    something is pressed or `startAutomaticChecks()` is called.
+  - **Installer tests build their fixtures on the spot** (`UpdateFixtures` in
+    `UpdateInstallerTests.swift`): a bundle around a copy of `/usr/bin/true`,
+    ad-hoc signed with `codesign`, zipped with `ditto` as `release.sh` does.
+    No binary fixture is checked in and no real identity is used. An ad-hoc
+    bundle can never satisfy the release requirement — that is the negative
+    case — so the positive path injects `UpdateFixtures.fixtureRequirement`;
+    the real requirement's positive case is `e2e-update.sh`'s job.
+  - **`build/Tokes.app` is whatever was built last, and after a release that
+    is the notarized Developer ID build**, not an ad-hoc one. Checking "does
+    an ad-hoc build fail the release requirement?" against it returned
+    *passes* and nearly became a wrong conclusion. Rebuild with
+    `scripts/build.sh`, or look at `codesign -dv`, before reasoning from it.
+  - **The mutation set for all of this is committed**:
+    `scripts/mutation-pass.py updater` (51 mutations, all red on 2026-11-30;
+    `--check` takes seconds and says which ones an edit made stale). The
+    `red-verify` skill is the how and the why.
+  - **Pure `static` helpers on the `@MainActor` model must be `nonisolated`**,
+    or a plain (non-main-actor) `XCTestCase` cannot call them.
+  - **New source files go directly in `Sources/Tokes/` or
+    `Sources/Tokes/Views/`.** Three harnesses (`screenshots.sh`,
+    `visual-verify`, `e2e-update.sh`) compile the app by globbing exactly
+    those two directories; a file in a new subdirectory builds under SwiftPM
+    and breaks all three.
+  - **The swap is two plain renames, not `FileManager.replaceItemAt`.**
+    Measured: `replaceItemAt` copies the *old* bundle's extended attributes
+    onto the new one (a custom xattr on the old bundle survived the swap). The
+    installed bundle should carry what was signed and verified and nothing
+    inherited; the renames also give an explicit rollback.
+  - **`scripts/e2e-update.sh` is the end-to-end proof** and needs no
+    Accessibility permission: production update code in a scratch bundle
+    stamped 0.0.1 updates itself from the real release, then `codesign`,
+    `spctl` and `pgrep` check the result. Run it after every publish (the
+    `release` skill does). It launches the real published Tokes for a few
+    seconds — a second menu bar item, one real usage poll — so don't loop it
+    while the usage API is 429ing. `--manual` opens a real 0.0.1-stamped app to
+    click through. A real Tokes launched for a test **writes
+    `lastUpdateCheck` / `lastUpdateCheckAttempt` into the real preferences**;
+    delete them afterwards by explicit path (the two-domains trap above).
+  - **`WORK=$(cd "$(mktemp -d …)" && pwd -P)` is a repo-deleting bug in
+    waiting.** If `mktemp` fails, `cd ""` stays put, `WORK` becomes the
+    checkout, and a cleanup trap's `rm -rf "$WORK"` removes it. Take the
+    directory in one step, check it, canonicalise in a second, and have the
+    trap refuse any path that does not look like what `mktemp` made — as
+    `e2e-update.sh` does.
+  - **GitHub serves an anonymous client a cached "latest release" for up to a
+    minute after a publish.** The app sets `reloadIgnoringLocalCacheData` and
+    saw 1.6.1 at once; `e2e-update.sh`'s own `curl` was told 1.6.0 and failed
+    a run in which the update had worked. The script now re-asks through the
+    window. If a post-publish check disagrees with the app about what is
+    latest, suspect this before suspecting the updater.
+  - GitHub's anonymous API allows 60 requests an hour per IP. The schedule
+    (once per launch, daily, never twice within an hour) is nowhere near it; a
+    403 with `x-ratelimit-remaining: 0` or a 429 reads as "try again later",
+    and an automatic check that fails says nothing at all.
 - **One build, distributed through Homebrew only.** The sandboxed Mac App Store flavor
   (`-DTOKES_APP_STORE`, `Distribution.swift`, `verify-appstore.sh`, the `appstore*`
   scripts) was retired on 2026-11-30: Apple rejected the submission as non-working, and
@@ -102,23 +187,15 @@ Hard-won gotchas from building this app. Read before debugging UI or logging iss
   reads it as part of the name, and `set -u` aborts — stay ASCII in scripts), and
   `plutil -extract`, which reads dots as keypath separators and so can never find a
   dotted key — use PlistBuddy.
-- **CI is one workflow, `.github/workflows/build.yml`, and builds are release
-  assets, not Actions artifacts** (company convention, ported 2026-11-01 from
-  `e3-pc-unifier`): every push to `main`, `v*` tag and manual run publishes
-  `Tokes-<version>.zip` to a `build-<run>` pre-release, or to the real
-  `v<version>` release on a tag; `develop` pushes and PRs only test. Published zips
-  are Developer ID signed and notarized only when five repository secrets exist
-  (`docs/RELEASING.md`); otherwise they are ad-hoc, and the release notes say which.
-  Publishing
-  is `view || create` then `upload --clobber`, because **v1.4.2's release was
-  created by hand before the tag workflow ran**, `gh release create` failed on
-  "already exists", and that release still has no zip. Never pre-create a
-  release. To check a workflow change without pushing: this Mac has no
-  `actionlint` or PyYAML — parse with `ruby -ryaml` (the `on:` key lands at
-  `d[true]`, not `d["on"]`), and run `scripts/check-publish-step.sh`, which extracts the publish block and
-  runs it against a stub `gh` for the new / already-exists / race / branch /
-  no-zip cases, asserting each publishing case ends with one `release edit`
-  carrying the uploaded zip's sha256 (the reuse path once left the notes stale).
+- **CI only runs the tests** — `.github/workflows/test.yml`, on pushes to `main` /
+  `develop` and on pull requests. It builds nothing, publishes nothing and has no tag
+  trigger (changed after 1.6.0, 2026-11-30). It used to attach an ad-hoc zip to a
+  GitHub release on every `main` push and every tag; nobody could install those,
+  `publish.sh` had to wait for the tag's run and overwrite its zip, and a re-pushed tag
+  would overwrite the notarized one. **Releases are made on this Mac by
+  `scripts/publish.sh`**, which creates the `v<version>` release itself. To check a
+  workflow change without pushing: this Mac has no `actionlint` or PyYAML — parse with
+  `ruby -ryaml` (the `on:` key lands at `d[true]`, not `d["on"]`).
 - **`grep -r` across this repo silently skips `docs/.private/`.** The shell's
   `grep` is a wrapper around `ugrep --ignore-files`, which honours `.gitignore`
   — and `docs/.private/` is git-ignored. So a repo-wide search for a stale
@@ -137,7 +214,13 @@ Hard-won gotchas from building this app. Read before debugging UI or logging iss
 - **`scripts/e2e-smoke.sh` is the end-to-end smoke**: real status item, real
   CGEvent clicks, popover verified by AX hit-testing *under* the item. It
   steals focus and moves the mouse — run it deliberately before a release,
-  never from `swift test` or CI. Its header records the macOS 26 traps it
+  never from `swift test` or CI. **An agent's shell usually cannot run it at
+  all**: `AXIsProcessTrusted()` was false from the Claude Code session on
+  2026-11-30, so nothing an agent launches can click a button or post a
+  CGEvent. Check that first (three lines of Swift) rather than discovering it
+  mid-run; when it is false, the options are a harness that drives the model
+  directly (`e2e-update.sh` was built that way for this reason), ViewInspector
+  for the button wiring, or asking the operator to click. Its header records the macOS 26 traps it
   works around (AXPress is a no-op on the item; a second running Tokes makes
   AX-reported item positions lie; the open popover is invisible to
   `windows of proc`). Needs Accessibility permission for the terminal.
@@ -275,6 +358,9 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
   420 drew a full red bar beside " 420%", and "420%" one click away. Adding a
   local clamp to a new view puts that back; the type already guarantees 0…100.
 - Never run git commit/push/tag — the user handles all of git.
+- **After writing tests for anything a silent regression would hurt, run a
+  mutation pass** (`red-verify` skill, `scripts/mutation-pass.py`). QA runs
+  one on every PR; a check no test notices breaking is a finding either way.
 - **Coverage measurement is scripted**: run `swift test --enable-code-coverage`,
   then `scripts/coverage-regions.py` (whole-binary
   export, max count across records, union per region). Its docstring records
@@ -327,10 +413,13 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
   ```
 
   **When the operator says "release", use the `release` skill**: tell them what
-  to tag, and after they tag run `scripts/publish.sh` — it waits for the tag's
-  CI, builds from a pristine export of the tag, notarizes, replaces the release
-  asset and stamps the cask. The operator's only steps are git ones (commit,
-  tag, push — here and in the tap); never hand back anything else.
+  to tag, and after they tag run `scripts/publish.sh` — it tests and builds a
+  pristine export of the tag, notarizes, creates the GitHub release with the zip
+  and stamps the cask. The operator's only steps are git ones (commit, tag,
+  push — here and in the tap); never hand back anything else. `publish.sh
+  --check` runs the tag checks and the test gate and publishes nothing; a plain
+  run refuses a version that is already out, because re-publishing changes the
+  sha256 under a cask that is already pushed (`--force` overrides).
 
   Two traps from the 1.6.0 release, both of which looked like a broken cask:
   - **Homebrew 7 refuses a cask from an untrusted third-party tap**, and only
@@ -345,10 +434,11 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
     real tap only through `publish.sh`, and push it only after that finishes.
 
   `cask.sh` downloads the release asset rather than hashing a local build, and
-  refuses one that is not notarized — CI publishes an ad-hoc zip whenever its
-  signing secrets are absent, and that check is what keeps it out of the tap.
+  refuses one that is not notarized, so an ad-hoc zip can never reach the tap.
   Edit the cask in `packaging/homebrew/tokes.rb`, never in the tap: stamping
   overwrites the tap's copy. Version numbers follow the even/odd convention in
-  `docs/RELEASING.md` — an odd minor or patch is never published. **`--dist`
-  ran clean on 2026-11-30 (1.6.0: `source=Notarized Developer ID`, and the notarized
-  app polled live Claude data); the CI signing step has still never executed.**
+  `docs/RELEASING.md` — an odd minor or patch is never published, **with one
+  decided exception: 1.6.1** (the first build with the updater; operator,
+  2026-11-30 — tag it, don't bump it). **The whole pipeline has now run for real twice on 2026-11-30: 1.6.0, and
+  1.6.1 — the first release `publish.sh` created by itself
+  (`gh release create --verify-tag`), which worked as written.**
