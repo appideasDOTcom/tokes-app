@@ -396,9 +396,17 @@ Tokes talks to other APPideas agents over the `orchestratinator` MCP server
   Anthropic, and a list of designs already eliminated — several of which look
   obviously right and are not (an import/export path, a `UserPromptSubmit` hook, a
   pasted token, a demo mode, Tokes doing its own Claude OAuth).
-  **`README.md` carries a summary of the same mechanism and has drifted from it
-  once already.** It names `docs/CREDENTIALS.md` as the authority; when a
-  credential path changes, update both in the same pass.
+  **`README.md` is a storefront, not documentation** (operator's standing rule;
+  rewritten 2026-11-30 from `site-designer`'s README-COPY): benefits, the
+  Homebrew command and images up top, a few "Good to know" lines, then links.
+  The wording, order and images are `site-designer`'s; Tokes claim-checks and
+  applies them. The technical detail it used to carry lives in
+  `docs/HOW-IT-WORKS.md` (controls, history file, installing), `docs/UPDATES.md`
+  and `docs/DEVELOPMENT.md` (build and tests). The README still makes
+  credential claims in "What you get" / "Good to know" — when a credential path
+  changes, re-check those lines in the same pass. It drifted from this doc once.
+  Its two images are `docs/images/{popover,menu-bar}-{light,dark}.png`,
+  composited by `site-designer` from `scripts/screenshots.sh` output.
 - **External copy claims come from `docs/marketing-facts.md` and the
   `product.facts` contract — never from this README or from memory.** The doc is
   the verified feature picture (one source reference per claim, re-derived at

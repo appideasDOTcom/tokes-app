@@ -102,6 +102,15 @@ added); `scripts/mutation-pass.py popover-refresh` 5 of 5 red.
 
 ## Product observations (not defects, not scheduled)
 
+- [ ] **The Copilot toggle says "premium requests" on the AI-credits meter.**
+      `SettingsView`'s toggle reads "Also monitor Copilot premium requests",
+      while the popover row on the current meter says "Copilot Credits" /
+      "N of 1,500 AI credits used". Found while re-rendering the landing-page
+      captures (2026-11-30); it is in `settings-github-signin-*.png`. Something
+      like "Also monitor GitHub Copilot" fits both meters. It's a string change
+      that would need its tests and a capture re-run, so it waits for the
+      operator.
+
 - [ ] **Does first launch still need to open Settings?** It was added when a
       fresh install had nothing to poll. Now a user with Claude Code signed in
       gets data with no setup, and the window that pops up contains nothing
@@ -172,7 +181,8 @@ added); `scripts/mutation-pass.py popover-refresh` 5 of 5 red.
 **Call `get_contract` rather than trusting this line.** As of 2026-11-30:
 `assets.app_icon` v2 (designer), `build.app_icon` v3 (ours),
 `assets.store_frames` (designer — it no longer has a store to serve; the
-designer was told with the v3 notice), `product.facts` **v3** (ours, rewritten
-at the 1.6.1 release: Homebrew-only, Claude Code sign-in, the in-app updater,
-the current host list). The icon contracts are unaffected: the icon pipeline
+designer was told with the v3 notice), `product.facts` **v5** (ours: rewritten
+at the 1.6.1 release for Homebrew-only, Claude Code sign-in, the in-app updater
+and the host list; v4 for 1.6.2; v5 for corrections from the /tokes/ v3 claim
+check: size, what is transmitted, allowance wording, chart windows). The icon contracts are unaffected: the icon pipeline
 did not change.

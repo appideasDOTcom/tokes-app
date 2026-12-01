@@ -70,9 +70,9 @@ func limit(_ id: String, _ label: String, _ pct: Double, session: Bool = false,
 }
 
 let copilotLimit = UsageLimit(
-    id: "copilot_premium", label: "Premium requests", percent: 34, severity: "ok",
+    id: "copilot_premium", label: "Copilot Credits", percent: 34, severity: "ok",
     resetsAt: now.addingTimeInterval(11 * 86400), isSession: false,
-    provider: .copilot, detail: "612 of 1,800 credits used")
+    provider: .copilot, detail: "510 of 1,500 AI credits used")
 
 /// All green — nothing near a threshold.
 let healthy = [limit("session", "Session (5 hr)", 12, session: true),
@@ -100,7 +100,9 @@ let bothSources = working + [copilotLimit]
 //       its place ("one of your limits is nearly gone").
 //   B — the same picture with no alarm state in the shopfront.
 func copilot(_ pct: Double, _ detail: String) -> UsageLimit {
-    UsageLimit(id: "copilot_premium", label: "Premium requests", percent: pct,
+    // Label and detail exactly as CopilotBillingClient words the AI-credits
+    // meter; 1,500 is the Pro allowance from the Settings picker.
+    UsageLimit(id: "copilot_premium", label: "Copilot Credits", percent: pct,
                severity: pct >= 85 ? "critical" : pct >= 60 ? "warn" : "ok",
                resetsAt: now.addingTimeInterval(11 * 86400), isSession: false,
                provider: .copilot, detail: detail)
@@ -114,7 +116,7 @@ func copilot(_ pct: Double, _ detail: String) -> UsageLimit {
 let setA = [limit("session", "Session (5 hr)", 88, session: true, inHours: 1.2),
             limit("weekly_all", "Weekly (7 day)", 46, inHours: 84),
             limit("weekly_scoped:Fable", "Weekly Fable", 62, inHours: 84),
-            copilot(57, "1,026 of 1,800 credits used")]
+            copilot(57, "855 of 1,500 AI credits used")]
 
 // RETIRED 2026-08-20 — the no-alarm alternative, not chosen. Kept as the record
 // of what was compared, deliberately no longer rendered.
@@ -140,7 +142,6 @@ func samples(for limits: [UsageLimit]) -> [UsageSample] {
     let step: TimeInterval = 300
     let count = Int(7 * 86400 / step)
     return (0..<count).reversed().map { i in
-        let p = 1 - Double(i) / Double(count)
         let hoursAgo = Double(i) * step / 3600
         var v: [String: Double] = [:]
         for (n, l) in limits.enumerated() {
@@ -161,8 +162,26 @@ func samples(for limits: [UsageLimit]) -> [UsageSample] {
                     v[l.id] = 0.72 * l.percent * staircase(elapsedPrev / 5)
                 }
             } else {
-                let base = l.percent * (0.15 + 0.85 * p)
-                v[l.id] = max(0, min(100, base + 4 * sin(Double(i) / 30 + Double(n))))
+                // Same rule for the weekly and monthly buckets: usage only rises
+                // within a window, and the only way down is the reset, straight
+                // to 0. (An earlier version added a sin() wobble to a ramp, which
+                // drew dips no real account can produce. Operator, 2026-11-30.)
+                // The window is anchored to resetsAt, one tread per day of use.
+                let length: Double = l.provider == .copilot ? 30 * 24 : 7 * 24
+                let r = (l.resetsAt?.timeIntervalSince(now) ?? 0) / 3600
+                let elapsed = max(1, length - r)         // hours since it began
+                if hoursAgo <= elapsed {
+                    v[l.id] = l.percent * staircase(1 - hoursAgo / elapsed,
+                                                    steps: max(1, elapsed / 24))
+                } else {
+                    // The previous window's tail, ending at the reset. Each
+                    // bucket ends at a slightly different level so they read as
+                    // different measurements.
+                    let d = hoursAgo - elapsed
+                    let elapsedPrev = length - d.truncatingRemainder(dividingBy: length)
+                    v[l.id] = (0.7 + 0.05 * Double(n)) * l.percent
+                        * staircase(elapsedPrev / length, steps: length / 24)
+                }
             }
         }
         return UsageSample(t: now.addingTimeInterval(-Double(i) * step), v: v)
@@ -369,15 +388,44 @@ func settingsView() -> SettingsView {
     return v
 }
 
+/// Answers every check with a release newer than any real one, without a
+/// network call. The version is the next even patch, per docs/RELEASING.md.
+struct StubChecker: UpdateChecking {
+    func latestRelease() async throws -> ReleaseInfo {
+        ReleaseInfo(version: AppVersion("1.6.4")!,
+                    downloadURL: URL(string: "https://github.com/appideasDOTcom/tokes-app/releases/download/v1.6.4/Tokes.zip")!,
+                    size: 2_700_000, sha256: nil,
+                    pageURL: URL(string: "https://github.com/appideasDOTcom/tokes-app/releases/tag/v1.6.4")!)
+    }
+}
+
+/// An UpdateModel holding an available release. The check is started here, at
+/// top level, so its Task finishes on the main run loop before the render
+/// block below runs (0.4 s later). Its timestamps land in the harness's own
+/// defaults domain, which the script deletes.
+let offeringUpdate: UpdateModel = MainActor.assumeIsolated {
+    let m = UpdateModel()
+    m.checker = StubChecker()
+    m.currentVersion = AppVersion("1.6.2")
+    m.checkNow()
+    return m
+}
+
 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+    if offeringUpdate.available == nil {
+        print("  !! update stub never resolved; the banner frames would be blank")
+        exit(1)
+    }
     let defaults = UserDefaults.standard
 
     // Seed the isolated slots so Settings renders as a CONFIGURED app: the
     // SecureField shows dots and Save Token is enabled. Lengths are realistic;
     // the values are obvious placeholders and never leave this process.
-    _ = CredentialsProvider.saveManualToken(
-        "gho_PLACEHOLDERFORSCREENSHOTSNOTAREALTOKEN",
-        service: SHOT_KEYCHAIN, account: CopilotCredentialsProvider.manualAccount)
+    // A stored GitHub App sign-in, so the Copilot section reads "connected".
+    // "octocat" is GitHub's own placeholder account name.
+    _ = GitHubAppTokens(accessToken: "ghu_PLACEHOLDERFORSCREENSHOTSNOTAREALTOKEN",
+                        accessExpiresAt: nil, refreshToken: nil, refreshExpiresAt: nil,
+                        login: "octocat").save(service: SHOT_KEYCHAIN)
     defaults.set(true, forKey: SettingsKeys.showScopedWeekly)
     defaults.set(MenuBarLabel.highest.rawValue, forKey: SettingsKeys.menuBarLabel)
 
@@ -390,6 +438,11 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
         writePNG(strip(working, label: true, dark: dark), "strip-working-\(suffix).png")
         writePNG(strip(nearLimit, label: true, dark: dark), "strip-near-limit-\(suffix).png")
         writePNG(strip(bothSources, label: true, dark: dark), "strip-both-sources-\(suffix).png")
+        // The same three with the menu bar label switched off (icon only).
+        writePNG(strip(healthy, label: false, dark: dark), "strip-healthy-nolabel-\(suffix).png")
+        writePNG(strip(nearLimit, label: false, dark: dark), "strip-near-limit-nolabel-\(suffix).png")
+        writePNG(strip(bothSources, label: false, dark: dark),
+                 "strip-both-sources-nolabel-\(suffix).png")
         // Pre-poll: no limits at all. Three slots still reserve their width, so
         // this draws three bare tracks and no Copilot section. No percent label
         // either — makeTitle returns nil with nothing to show.
@@ -433,6 +486,18 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                         scale: POPOVER_HOSTED_SCALE),
                  "popover-both-sources-hosted-\(suffix).png")
 
+        // The same both-sources popover with an update on offer: the blue
+        // "Tokes X is available" banner under the header. Crisp + hosted.
+        let bannerContent = PopoverView(state: appState(setA), updates: offeringUpdate,
+                                        onHoverChanged: { _ in },
+                                        onSettings: {}, onRefresh: {}, onQuit: {})
+        if let rep = renderSwiftUI(bannerContent, scale: POPOVER_BOTH_SCALE, dark: dark) {
+            writePNG(rep, "popover-update-banner-\(suffix).png")
+        }
+        writePNG(render(hosted(bannerContent, appearance: appearance),
+                        scale: POPOVER_HOSTED_SCALE),
+                 "popover-update-banner-hosted-\(suffix).png")
+
         // -- Settings ------------------------------------------------------
         // The Claude section has no controls (its one source is Claude Code's
         // own sign-in), so the two shots differ only in the Copilot source.
@@ -445,9 +510,10 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
         // disabled contradicts the set — the same class of error as the popover
         // fixtures disagreeing with the strip.
         defaults.set(true, forKey: SettingsKeys.copilotEnabled)
-        for (mode, copilotSource) in [
-                ("manual-token", CopilotCredentialSource.manual),
-                ("imported-file", CopilotCredentialSource.importedFile)] {
+        // Only the recommended source is rendered: "Sign in with GitHub",
+        // connected. The manual-token and imported-file frames were dropped
+        // on 2026-11-30 because no public page advertises those sources.
+        for (mode, copilotSource) in [("github-signin", CopilotCredentialSource.githubApp)] {
             defaults.set(copilotSource.rawValue, forKey: SettingsKeys.copilotCredentialSource)
             // NOT ImageRenderer. It returns a BLANK page for SettingsView — the
             // grouped Form's AppKit-backed controls (SecureField, Toggle,
@@ -477,10 +543,14 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
     // cleanup that is not read back is a cleanup that silently did not happen.
     CredentialsProvider.deleteManualToken(service: SHOT_KEYCHAIN,
                                           account: CopilotCredentialsProvider.manualAccount)
+    GitHubAppTokens.clear(service: SHOT_KEYCHAIN)
     UserDefaults.standard.removePersistentDomain(forName: SHOT_BOOKMARKS)
     let leftover = [CredentialsProvider.readManualToken(
                         service: SHOT_KEYCHAIN,
-                        account: CopilotCredentialsProvider.manualAccount)].compactMap { $0 }
+                        account: CopilotCredentialsProvider.manualAccount),
+                    CredentialsProvider.readManualToken(
+                        service: SHOT_KEYCHAIN,
+                        account: GitHubAppTokens.account)].compactMap { $0 }
     print(leftover.isEmpty ? "\nharness keychain slots cleared (verified empty)"
                            : "\nWARNING: \(leftover.count) harness keychain slot(s) survived cleanup")
 
