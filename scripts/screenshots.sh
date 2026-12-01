@@ -61,9 +61,14 @@ OUT="$OUTDIR" "$APP/Contents/MacOS/ScreenshotGen"
 # behind. It must go through `defaults delete`, NOT rm on the plist: cfprefsd
 # holds the domain in memory and rewrites the file after an unlink, so the rm
 # silently loses and the domain survives every run. Read back to prove it.
+# Count KEYS, not whether the read succeeds: after a delete, cfprefsd leaves an
+# empty plist behind and `defaults read` prints "{ }" and exits 0, which made
+# this warn on every clean run (seen 2026-11-30). grep -c, not grep -q, per
+# CLAUDE.md's pipefail note; `|| true` because grep -c exits 1 on a count of 0.
 defaults delete com.appideas.tokes.screenshotgen 2>/dev/null || true
-if defaults read com.appideas.tokes.screenshotgen >/dev/null 2>&1; then
-    echo "warning: harness defaults domain survived cleanup" >&2
+LEFT=$(defaults read com.appideas.tokes.screenshotgen 2>/dev/null | grep -c " = " || true)
+if [ "${LEFT:-0}" -gt 0 ]; then
+    echo "warning: harness defaults domain survived cleanup ($LEFT keys)" >&2
 fi
 
 echo ""
