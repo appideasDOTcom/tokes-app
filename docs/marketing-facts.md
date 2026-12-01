@@ -29,6 +29,12 @@ From 1.6.1 there is one; read §8 for exactly what may be promised.
 (marketing version **1.6.2**, `CFBundleVersion` **10**).** Only §5's popover line was
 re-derived: opening the popover no longer polls. Nothing else was re-read.
 
+**Corrected on 2026-11-30 at the same tag, from the /tokes/ copy claim check
+(task 390).** Three claims were re-read against the source and fixed here: §1 size
+(re-measured), §3 the allowance line (true of the billing reports, not of every
+source), and §7 what is transmitted (GitHub sign-in sends form fields, so "no
+request bodies" was false). §4 gains the shape a chart can take.
+
 **Do not source claims from `README.md`.** It is a summary, with no source
 reference per claim, and it has drifted from the mechanism once already (it
 described the pre-build-6 credential story until 1.4.4 rewrote the section).
@@ -54,8 +60,10 @@ same Mac; Copilot is off until you turn it on.
   abandoned — it survives only as the name of the GitHub App a Copilot user
   authorizes, §6.)
 - Category: Developer Tools. Price: free, no paid tier, no accounts.
-- The build measures about **4.6 MB** on disk (universal, arm64 + x86_64;
-  measured at 1.4.2, not re-measured).
+- The installed app is **4,976,705 bytes** (4.98 MB decimal, which Finder shows as
+  "5 MB"; 4.75 MiB), universal arm64 + x86_64, measured at 1.6.2 on
+  `/Applications/Tokes.app`. Copy says **"under 5 MB"**, which survives the normal
+  drift between releases; re-measure if a release adds a resource.
 
 ## 2. What it monitors — Claude
 
@@ -97,8 +105,11 @@ Off by default; one toggle in Settings turns it on.
 - **The percentage is measured against a plan allowance the user picks**, not
   one GitHub reports: Copilot Pro 1,500 / Pro+ 7,000 / Max 20,000 AI credits
   (300 / 1,500 / 1,500 premium requests), plus a custom-allowance escape hatch.
-  GitHub's per-user billing reports carry raw quantities only and entitlement is
-  not queryable. Settings says this in as many words. If copy implies Tokes
+  GitHub's per-user billing reports — the path *Sign in with GitHub* uses — carry
+  raw quantities only and entitlement is not queryable from them. (The editor-token
+  source reads GitHub's internal `copilot_internal/user`, which *does* report the
+  premium-request entitlement — `CopilotClient.swift`. So say "GitHub's billing
+  reports don't include your plan", never "GitHub doesn't expose your plan".) Settings says this in as many words. If copy implies Tokes
   "knows your allowance", it will generate support mail.
 - **An organization-provided Copilot seat has no per-user billing data at all** —
   that seat is billed to the org and GitHub exposes nothing per user. Tokes says
@@ -157,7 +168,15 @@ Off by default; one toggle in Settings turns it on.
   only reason a trend line exists. This is genuinely something the vendors' own
   surfaces do not give you.
 - Session chart shows the **last 6 hours**; weekly/monthly charts the **last 7
-  days**. Y axis is always 0–100%.
+  days**. Y axis is always 0–100%. The 8 days below is *retention*, not a chart
+  window: no chart shows more than 7 days, so never write "charts up to eight days".
+- **The shape a line can take:** within a window, usage only climbs, and the only
+  way down is a reset, straight to 0 (session every 5 h, weekly at its 7-day
+  boundary, GitHub Copilot at 00:00 UTC on the 1st). The line is drawn with
+  monotone interpolation (`UsageChart`, `.interpolationMethod(.monotone)`), so it
+  never overshoots into a dip. The marketing captures drew wobbling lines until
+  2026-11-30, when `scripts/screenshots.sh`'s synthetic history was corrected to
+  this shape. Any picture or copy implying usage dips mid-window is wrong.
 - Storage: `~/Library/Application Support/Tokes/history.jsonl`. JSONL, pruned
   and compacted on launch.
 - A fresh install reads **"Collecting history…"** until three points exist. Copy
@@ -292,7 +311,10 @@ This is the strongest section of the story and every clause is checkable.
   `api.github.com`. "No appideas.com endpoint" and "no server of ours" remain
   true: the update feed is the public GitHub repository.
 - **What is transmitted**: a bearer token in an `Authorization` header to the
-  service that issued it, and nothing else. No request bodies, no identifiers, no
+  service that issued it. The one exception is GitHub sign-in itself: the device
+  flow and token refresh POST form fields to `github.com/login/...` — `client_id`,
+  `device_code`, `grant_type`, `refresh_token` (`GitHubAppAuth.swift`,
+  `GitHubDeviceAuth`). Never "exactly one thing: a bearer token". No identifiers, no
   prompt content — Tokes never sees or handles conversations, code, or prompts of
   any kind. **The update check and download carry no token at all** — not the
   user's GitHub token even when Copilot monitoring has one — and no identifier,
@@ -412,7 +434,7 @@ My read from the code side; weigh it against your research.
    "Updated N ago" reflects the oldest data present. Small, but it is the
    difference between a monitor you trust and one you double-check.
 6. **It costs nothing and takes nothing**: free, no account, no telemetry, no
-   server, ~4.6 MB, no Dock icon.
+   server, under 5 MB, no Dock icon.
 
 ## 11. Cosmetic caveats you may notice in captures
 

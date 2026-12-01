@@ -39,10 +39,12 @@ APP="$WORK/ScreenshotGen.app"
 mkdir -p "$APP/Contents/MacOS"
 
 # bash -c, because zsh does not word-split $SRC and swiftc would receive every
-# filename as a single argument.
+# filename as a single argument. The grep is "error:", not "^error:": swiftc
+# prefixes a diagnostic with "file:line:col: ", so an anchored pattern let a
+# failed compile through to a baffling "ScreenshotGen: No such file".
 bash -c 'SRC=$(ls Sources/Tokes/*.swift Sources/Tokes/Views/*.swift | grep -v "Sources/Tokes/main.swift"); \
     swiftc -O -o "'"$APP"'/Contents/MacOS/ScreenshotGen" \
-        $SRC '"$HARNESS"'' 2>&1 | grep -E "^error:" && exit 1
+        $SRC '"$HARNESS"'' 2>&1 | grep -E "error:" && exit 1
 
 /usr/bin/python3 - "$APP/Contents/Info.plist" <<'PY'
 import plistlib, sys
